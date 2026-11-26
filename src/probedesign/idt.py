@@ -35,7 +35,8 @@ _REGION_TOKENS = {
 _ID_TOKEN = re.compile(
     r"(ENS[A-Z]*[GT]\d+(\.\d+)?|FBgn\d+|FBtr\d+|WBGene\d+|NM|NR|XM|XR|R[A-Z])"
 )
-_SEQ = re.compile(r"[ACGTUNacgtun]+")
+# A C G T U, N and the IUPAC mixed bases IDT accepts (HCR B7, B9-B17 use a WW spacer)
+_SEQ = re.compile(r"[ACGTUNRYSWKMBDHVacgtunryswkmbdhv]+")
 _PROBE_NUMBER = re.compile(r"(_HCR[A-Za-z0-9]+)?_\d+$")
 _SHEET_FORBIDDEN = re.compile(r"[\[\]:*?/\\]")
 
@@ -91,10 +92,13 @@ def set_name_from_oligo_names(names: Sequence[str]) -> str:
 def parse_oligos_text(text: str, source: str = "oligos") -> ProbeSet:
     """Probe set from a ProbeDesign _oligos.txt or _HCR_oligos.txt.
 
-    Sequence and name are the last two tab-separated columns in both formats;
-    a header row (HCR) is skipped.
+    Sequence and name are the last two tab-separated columns in both formats.
+    Blank and '#' lines are ignored. The first remaining line is taken as a
+    header (HCR) and skipped only if its sequence field is not a sequence; any
+    later line with an invalid sequence is an error.
     """
     oligos = []
+    first_row = True
     for lineno, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -102,9 +106,11 @@ def parse_oligos_text(text: str, source: str = "oligos") -> ProbeSet:
         if len(fields) < 2:
             raise ValueError(f"{source}: line {lineno} is not tab-separated")
         seq, name = fields[-2].strip(), fields[-1].strip()
+        is_header = first_row and not _SEQ.fullmatch(seq)
+        first_row = False
+        if is_header:
+            continue
         if not _SEQ.fullmatch(seq):
-            if not oligos:
-                continue   # header row
             raise ValueError(f"{source}: line {lineno}: {seq!r} is not a DNA sequence")
         if not name:
             raise ValueError(f"{source}: line {lineno} has no oligo name")
@@ -203,6 +209,45 @@ def _sheet_name(group: List[ProbeSet], taken: set) -> str:
     return name
 
 
+def _split_sizes(n: int, min_oligos: int) -> List[int]:
+    """Chunk sizes for a set of n > 96 oligos split over the fewest plates.
+
+    Every chunk holds at most 96 oligos and every chunk but the last is whole
+    columns (a multiple of 8). Of the splits where every chunk holds at least
+    min_oligos, picks the one with the earliest chunks fullest: each chunk in
+    turn takes the most whole columns that still let the rest meet the minimum,
+    so a short remainder takes whole columns from the chunk(s) before it.
+    E.g. with min 24: 100 -> 72 + 28, 200 -> 96 + 80 + 24; with min 48:
+    100 -> 48 + 52. If no split meets the minimum, fills full plates and
+    leaves the remainder (100 with min 60 -> 96 + 4).
+    """
+    n_plates = math.ceil(n / PLATE_WELLS)
+    col = len(ROWS)
+    memo: dict = {}
+
+    def best(m: int, j: int) -> Optional[Tuple[int, ...]]:
+        if (m, j) not in memo:
+            result = None
+            if j == 1:
+                if max(min_oligos, 1) <= m <= PLATE_WELLS:
+                    result = (m,)
+            else:
+                for c in range(PLATE_WELLS, 0, -col):
+                    if c < min_oligos:
+                        break
+                    rest = best(m - c, j - 1) if m > c else None
+                    if rest:
+                        result = (c,) + rest
+                        break
+            memo[(m, j)] = result
+        return memo[(m, j)]
+
+    sizes = best(n, n_plates)
+    if sizes is None:
+        sizes = (PLATE_WELLS,) * (n_plates - 1) + (n - PLATE_WELLS * (n_plates - 1),)
+    return list(sizes)
+
+
 def build_plates(
     sets: List[ProbeSet],
     min_oligos: int = DEFAULT_MIN_OLIGOS,
@@ -211,8 +256,10 @@ def build_plates(
 
     Each set starts on a fresh column. Of the ways to cut the ordered sets into
     plates of at least min_oligos, picks the fewest plates, filling earlier
-    plates first. A set larger than a plate is split over whole plates. If no
-    cut meets the minimum, packs without it and warns about the short plates.
+    plates first. A set larger than a plate is split over the fewest plates,
+    on whole columns, so each part meets the minimum where possible
+    (see _split_sizes). If no cut meets the minimum, packs without it and
+    warns about the short plates.
 
     Returns:
         (plates, warnings)
@@ -223,15 +270,15 @@ def build_plates(
     pieces = []
     for pset in sets:
         if len(pset.oligos) > PLATE_WELLS:
-            n_plates = math.ceil(len(pset.oligos) / PLATE_WELLS)
+            sizes = _split_sizes(len(pset.oligos), min_oligos)
             warnings.append(
                 f"{pset.name} has {len(pset.oligos)} oligos, more than one plate holds; "
-                f"it is split over {n_plates} plates."
+                f"it is split over {len(sizes)} plates."
             )
-            pieces.extend(
-                ProbeSet(pset.name, pset.oligos[i:i + PLATE_WELLS], pset.gene)
-                for i in range(0, len(pset.oligos), PLATE_WELLS)
-            )
+            start = 0
+            for size in sizes:
+                pieces.append(ProbeSet(pset.name, pset.oligos[start:start + size], pset.gene))
+                start += size
         else:
             pieces.append(pset)
 

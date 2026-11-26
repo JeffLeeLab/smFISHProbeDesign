@@ -54,7 +54,8 @@ def idt_plate_for_run(oligos_text: str) -> Tuple[str, bytes, List[str]]:
 
     Takes the run's _oligos.txt / _HCR_oligos.txt content, so the plate
     carries exactly the names and sequences of the downloaded oligos file.
-    Raises ImportError if openpyxl is missing.
+    Raises ImportError if openpyxl is missing, ValueError if the oligos
+    text can't be parsed into a plate.
     """
     plates, warnings = build_plates([parse_oligos_text(oligos_text)])
     return plate_filename(plates), write_plates_xlsx(plates), warnings
@@ -110,6 +111,26 @@ def clean_name_for_prefix(name: str) -> str:
     return name if name else "probe"
 
 
+def unique_output_names(names: List[str]) -> List[str]:
+    """Make output name prefixes unique within a batch.
+
+    The first occurrence keeps its name; later collisions get _2, _3, ...
+    Comparison is case-insensitive, because macOS filesystems are, so
+    'Gene' and 'gene' would otherwise overwrite each other's files.
+    """
+    used = set()
+    unique = []
+    for name in names:
+        candidate = name
+        n = 2
+        while candidate.casefold() in used:
+            candidate = f"{name}_{n}"
+            n += 1
+        used.add(candidate.casefold())
+        unique.append(candidate)
+    return unique
+
+
 def extract_first_fasta_header(text: str) -> str:
     """Return the text of the first FASTA header line (everything after '>').
 
@@ -129,13 +150,19 @@ def extract_first_fasta_header(text: str) -> str:
 # --- FASTA validation and temp file helpers ---
 
 
+# Bases, U (read as T) and IUPAC ambiguity codes (read as N)
+_INVALID_SEQ_CHARS = re.compile(r'[^ACGTUNRYSWKMBDHVacgtunryswkmbdhv]')
+
+
 def validate_fasta_text(text: str) -> Tuple[bool, str]:
     """Validate pasted FASTA text.
 
     Checks:
     - At least one header line starting with '>'
     - At least one non-empty sequence line after each header
-    - Sequence lines contain only valid bases (ACGTNacgtn and whitespace)
+    - Sequence lines contain only A, C, G, T, U, N or the IUPAC ambiguity
+      codes R Y S W K M B D H V (case-insensitive). Design reads U as T and
+      ambiguity codes as N, so those positions get no probes.
 
     Returns:
         (is_valid, error_message). error_message is "" on success.
@@ -165,10 +192,14 @@ def validate_fasta_text(text: str) -> Tuple[bool, str]:
         else:
             if not found_header:
                 return False, "Sequence data found before any header line."
-            # Check for valid characters (ACGTN only, case-insensitive)
-            if not re.match(r'^[ACGTNacgtn]+$', line):
-                invalid = re.findall(r'[^ACGTNacgtn]', line)
-                return False, f"Invalid characters in sequence: {set(invalid)}"
+            # Check for valid characters (case-insensitive)
+            invalid = sorted(set(_INVALID_SEQ_CHARS.findall(line)))
+            if invalid:
+                return False, (
+                    f"Invalid characters in sequence: {', '.join(repr(c) for c in invalid)}. "
+                    "Allowed: A C G T U, N, and IUPAC ambiguity codes "
+                    "R Y S W K M B D H V (U is read as T; ambiguity codes as N)."
+                )
             found_seq_after_header = True
 
     if not found_seq_after_header:
@@ -450,7 +481,8 @@ def run_batch(
             no files are written to disk.
         params: Dict of design parameters (passed to run_design)
         progress_callback: Optional callable(current_index, total, filename)
-        name_overrides: Optional dict mapping Path -> output name
+        name_overrides: Optional dict mapping Path -> output name. Names that
+            collide within the batch (case-insensitively) get _2, _3, ...
         input_names: Optional dict mapping Path -> upload name (for run_info)
 
     Returns:
@@ -464,8 +496,13 @@ def run_batch(
 
     batch_results = []
 
+    # Unique prefixes, so files on disk, the summary and the ZIP never collide
+    output_names = unique_output_names(
+        [(name_overrides or {}).get(p, p.stem) for p in fasta_paths]
+    )
+
     for i, fasta_path in enumerate(fasta_paths):
-        resolved_output_name = (name_overrides or {}).get(fasta_path, fasta_path.stem)
+        resolved_output_name = output_names[i]
         fname = resolved_output_name
 
         if progress_callback:
@@ -739,7 +776,8 @@ def run_hcr_batch(
         output_dir: Optional directory for output files
         params: Dict of HCR design parameters
         progress_callback: Optional callable(current_index, total, filename)
-        name_overrides: Optional dict mapping Path -> output name
+        name_overrides: Optional dict mapping Path -> output name. Names that
+            collide within the batch (case-insensitively) get _2, _3, ...
         input_names: Optional dict mapping Path -> upload name (for run_info)
 
     Returns:
@@ -753,8 +791,13 @@ def run_hcr_batch(
 
     batch_results = []
 
+    # Unique prefixes, so files on disk, the summary and the ZIP never collide
+    output_names = unique_output_names(
+        [(name_overrides or {}).get(p, p.stem) for p in fasta_paths]
+    )
+
     for i, fasta_path in enumerate(fasta_paths):
-        resolved_output_name = (name_overrides or {}).get(fasta_path, fasta_path.stem)
+        resolved_output_name = output_names[i]
         fname = resolved_output_name
 
         if progress_callback:
@@ -828,7 +871,16 @@ def format_hcr_batch_summary(results: List[HCRBatchResult]) -> str:
 
 
 def package_hcr_batch_results_zip(results: List[HCRBatchResult]) -> bytes:
-    """Package all HCR batch results into a ZIP archive (in memory)."""
+    """Package all HCR batch results into a ZIP archive (in memory).
+
+    ZIP structure (successful runs only):
+        {prefix}_HCR_oligos.txt
+        {prefix}_HCR_seq.txt
+        {prefix}_HCR_hits.txt
+        {prefix}_HCR_bowtie_pseudogene_raw.txt  (if raw bowtie output saved)
+        {prefix}_HCR_bowtie_genome_raw.txt      (if raw bowtie output saved)
+        hcr_batch_summary.tsv
+    """
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         for br in results:
@@ -838,6 +890,17 @@ def package_hcr_batch_results_zip(results: List[HCRBatchResult]) -> bytes:
             zf.writestr(f"{prefix}_HCR_oligos.txt", format_hcr_oligos(br.result))
             zf.writestr(f"{prefix}_HCR_seq.txt", format_hcr_seq(br.result))
             zf.writestr(f"{prefix}_HCR_hits.txt", format_hcr_hits(br.result))
+            # Same names as hcr_output.write_hcr_output_files
+            if br.result.bowtie_pseudogene_raw:
+                zf.writestr(
+                    f"{prefix}_HCR_bowtie_pseudogene_raw.txt",
+                    br.result.bowtie_pseudogene_raw,
+                )
+            if br.result.bowtie_genome_raw:
+                zf.writestr(
+                    f"{prefix}_HCR_bowtie_genome_raw.txt",
+                    br.result.bowtie_genome_raw,
+                )
 
         zf.writestr("hcr_batch_summary.tsv", format_hcr_batch_summary(results))
 

@@ -436,11 +436,13 @@ def design_probes(
     # Concatenate multi-entry FASTA into single sequence (with '>' marking junctions)
     full_seq = sequences_to_single_string(seqs, mark_junctions=True)
 
-    # Check for N's in the sequence (indicates pre-repeatmasked input)
-    has_n_masking = 'n' in full_seq.lower()
-
-    # Clean sequence (lowercase, keep only actgn>)
+    # Clean sequence (lowercase; U -> T; other letters such as IUPAC
+    # ambiguity codes -> n; non-letters removed)
     seq = clean_sequence(full_seq)
+
+    # N's in the cleaned sequence (pre-repeatmasked input, or ambiguity
+    # bases converted to n) become the R mask
+    has_n_masking = 'n' in seq
 
     # Determine output name
     if output_name is None:

@@ -11,8 +11,13 @@ import pytest
 _repo_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_repo_root / "src"))
 
+from types import SimpleNamespace
+
+from probedesign.hcr import attach_initiators
+from probedesign.hcr_output import format_hcr_oligos
 from probedesign.idt import (
     ProbeSet,
+    _split_sizes,
     build_plates,
     gene_label,
     parse_oligos_text,
@@ -82,6 +87,70 @@ def test_parse_rejects_bad_sequence():
         parse_oligos_text("1\t5\t50\t60\t-23\tacgt\tX_1\n2\t9\t50\t60\t-23\tnot-dna\tX_2\n")
 
 
+def _hcr_oligos_text(amplifier, n_pairs, template="Eaat1-cmm"):
+    """An _HCR_oligos.txt as hcr_output.format_hcr_oligos writes it."""
+    target = "acgtacgtacgtacgtacgtacgta" * 2 * n_pairs
+    pairs = []
+    for i in range(n_pairs):
+        left = target[50 * i:50 * i + 25]
+        right = target[50 * i + 25:50 * i + 50]
+        p1, p2 = attach_initiators(left, right, amplifier)
+        half = dict(gc_percent=48.0, tm=70.1, gibbs_fe=-31.0, is_strict=True)
+        pairs.append(SimpleNamespace(
+            pair_index=i + 1,
+            left=SimpleNamespace(position=50 * i, oligo_seq=p2, **half),
+            right=SimpleNamespace(position=50 * i + 25, oligo_seq=p1, **half),
+        ))
+    result = SimpleNamespace(pairs=pairs, template_name=template,
+                             amplifier=amplifier, input_sequence=target)
+    return format_hcr_oligos(result)
+
+
+def test_parse_hcr_oligos_with_ww_spacer():
+    # B7 (and B9-B17) use a WW mixed-base spacer unless resolve_spacer is set
+    text = _hcr_oligos_text("B7", 5)
+    assert "WW" in text
+    pset = parse_oligos_text(text, "Eaat1-cmm_HCR_oligos.txt")
+    assert pset.name == "Eaat1-cmm"
+    assert len(pset.oligos) == 10
+    assert pset.oligos[0][0] == "Eaat1-cmm_HCRB7_01"
+    assert all("WW" in seq for _, seq in pset.oligos)
+
+
+@pytest.mark.parametrize("seq", ["acgtRYSWKMBDHVN", "ACGTUN", "aaWWcc"])
+def test_parse_accepts_iupac_bases(seq):
+    pset = parse_oligos_text(f"1\t1\t50\t60\t-23\t{seq}\tX_1\n")
+    assert pset.oligos == [("X_1", seq)]
+
+
+def test_parse_real_hcr_header_skipped():
+    text = _hcr_oligos_text("B1", 3)
+    assert text.startswith("pair\thalf")
+    pset = parse_oligos_text(text)
+    assert [n for n, _ in pset.oligos] == [f"Eaat1-cmm_HCRB1_{i:02d}" for i in range(1, 7)]
+
+
+def test_parse_skips_at_most_one_header_row():
+    # A corrupted first row of a headerless file is taken as a header, but a
+    # second invalid row is an error, not another header
+    text = "1\t5\t50\t60\t-23\tacg-t\tX_1\n2\t9\t50\t60\t-23\tac?gt\tX_2\n" \
+           "3\t30\t50\t60\t-23\tacgt\tX_3\n"
+    with pytest.raises(ValueError, match="line 2"):
+        parse_oligos_text(text)
+
+
+def test_parse_header_after_comments_and_blank_lines():
+    text = "# run header\n\npair\thalf\tfull_oligo\tname\n1\tP1\tacgt\tX_HCRB1_01\n"
+    assert parse_oligos_text(text).oligos == [("X_HCRB1_01", "acgt")]
+
+
+def test_parse_rejects_second_header_like_row():
+    text = "pair\thalf\tfull_oligo\tname\npair\thalf\tfull_oligo\tname\n" \
+           "1\tP1\tacgt\tX_HCRB1_01\n"
+    with pytest.raises(ValueError, match="line 2"):
+        parse_oligos_text(text)
+
+
 def test_read_oligo_sets_from_batch_zip():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -137,6 +206,43 @@ def test_set_larger_than_plate_is_split_over_whole_plates():
     assert plates[1].wells[24][0] == "A4"   # Small starts after the 24-oligo remainder
     assert [p.sheet_name for p in plates] == ["Big", "Big Small"]
     assert any("split over 2 plates" in w for w in warnings)
+
+
+@pytest.mark.parametrize("n, min_oligos, sizes", [
+    (100, 24, [72, 28]),
+    (100, 48, [48, 52]),
+    (97, 24, [72, 25]),
+    (120, 24, [96, 24]),
+    (192, 24, [96, 96]),
+    (200, 24, [96, 80, 24]),
+    (200, 48, [96, 56, 48]),
+    (100, 0, [96, 4]),
+    (100, 60, [96, 4]),        # no split meets 60: fill full plates
+])
+def test_split_sizes(n, min_oligos, sizes):
+    assert _split_sizes(n, min_oligos) == sizes
+
+
+def test_oversized_set_split_meets_minimum():
+    # 50 HCR pairs = 100 oligos: 72 + 28, not 96 + 4
+    plates, warnings = build_plates([make_set("Big-cds", 100)], min_oligos=24)
+    assert [len(p.wells) for p in plates] == [72, 28]
+    assert plates[0].wells[-1][0] == "H9"
+    assert plates[1].wells[0][1] == "Big-cds_73"
+    assert any("split over 2 plates" in w for w in warnings)
+    assert not any("IDT needs at least" in w for w in warnings)
+
+
+def test_oversized_set_split_hotplates_minimum():
+    plates, warnings = build_plates([make_set("Big-cds", 100)], min_oligos=48)
+    assert [len(p.wells) for p in plates] == [48, 52]
+    assert not any("IDT needs at least" in w for w in warnings)
+
+
+def test_oversized_set_unsplittable_minimum_warns():
+    plates, warnings = build_plates([make_set("Big-cds", 100)], min_oligos=60)
+    assert [len(p.wells) for p in plates] == [96, 4]
+    assert any("IDT needs at least 60" in w for w in warnings)
 
 
 def test_duplicate_oligo_names_warn():

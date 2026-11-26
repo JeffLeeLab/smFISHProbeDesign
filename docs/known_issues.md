@@ -1,0 +1,93 @@
+# Known issues (not fixed)
+
+From the code review of 2026-11-26 (Codex gpt-6.2-astra, cross-checked by hand and by Gemini 4 Carbon). The review also produced fixes for HCR `N` gaps, sequence cleaning (IUPAC → N, U → T), batch name collisions, IDT parsing and plate splits, HCR raw bowtie downloads, and Isoform Explorer search. This file lists the reported issues that were **left as they are**, with their origin and a suggested fix if one is wanted later.
+
+"Origin" says whether the behaviour came from the legacy code (`legacy/probedesign/*.m`, `legacy/DesignServer/*.py`) or was introduced in the Python package.
+
+| # | Issue | Origin | Severity | Status |
+|-|-|-|-|-|
+| 1 | Genome mask counts hits on one strand only | Port change of inherited behaviour | High | Decision pending; see [genome_mask_hit_counting.md](genome_mask_hit_counting.md) |
+| 2 | Junction-spanning n-mers sent to bowtie | Introduced | Low | Not fixed |
+| 5 | Repeat-mask file: reused across a batch; length not checked | App: introduced; length check: inherited | Medium | Not fixed |
+| 7 | Isoform Explorer caption says "shared by all isoforms" | By design | — | Wording only |
+| 8 | A FASTA junction marker counts as one base of spacing | Inherited | Low | Not fixed |
+| 12 | smFISH crashes when the sequence is shorter than the probe | Inherited | Low | Not fixed |
+| 13 | Negative spacer / pair spacing accepted on the command line | Introduced | Low | Not fixed |
+| 16 | Mask coverage in the run header can exceed 100% | Introduced | Cosmetic | Not fixed |
+| 17 | Empty raw bowtie output is written to disk but not offered in the app | Introduced | Low | Not fixed |
+| 18 | A file upload that isn't UTF-8 crashes the page | Introduced | Low | Not fixed |
+
+Issues 17 and 18 were noticed while the fixes were being made, not in the review.
+
+## 1. Genome mask counts hits on one strand only
+
+See [genome_mask_hit_counting.md](genome_mask_hit_counting.md). In short, legacy counted + strand copies and the current code counts − strand copies; neither counts all copies. The current code no longer reproduces the genome-mask-on CDKN1A MATLAB reference (27/32 probes).
+
+## 2. Junction-spanning n-mers sent to bowtie
+
+- **Where:** `src/probedesign/masking.py` `sequence_to_nmers()`.
+- **What:** multi-entry FASTAs are joined with `>` between entries, and every n-mer, including those containing `>`, is sent to bowtie. An n-mer that *starts* with `>` is read by bowtie as a FASTA header, which can produce a spurious hit and mask up to 16 positions in the next entry.
+- **Origin:** introduced. Legacy `DesignServer/fasta.py:132` (`to_substrings`) skipped any n-mer containing `>`.
+- **Impact:** only multi-entry FASTAs with masking on. The error can only over-mask, never under-mask.
+- **Fix if wanted:** skip n-mers containing `>` in `sequence_to_nmers()`, as legacy did. This restores legacy behaviour.
+
+## 5. Repeat-mask file reused across a batch; length not checked
+
+- **Where:** `streamlit_app/utils.py` `run_batch()` / `run_hcr_batch()`; `src/probedesign/core.py` and `hcr.py` where the repeat-mask file is read.
+- **What:** in batch mode, "Provide file" repeat masking applies the one uploaded file to every target. Neither the design functions nor the app check that the mask is the same length as the target.
+- **Effect of a length mismatch:**
+  - smFISH: `IndexError` in both directions, so the run fails rather than misaligning (MATLAB also failed, with "Matrix dimensions must agree").
+  - HCR: a shorter mask raises `IndexError`; a longer mask is silently truncated.
+  - Two targets of the same length would silently share one mask.
+- **Origin:** batch reuse is app code (introduced). The missing length check is inherited.
+- **Fix if wanted:** refuse "Provide file" in batch mode, and raise a clear error in `design_probes()` / `design_hcr_probes()` when the mask and the target differ in length.
+
+## 7. Isoform Explorer caption
+
+- **Where:** `streamlit_app/pages/isoform_explorer.py` (main caption).
+- **What:** the caption calls the constitutive sequence "the region shared by all isoforms". For human and mouse, isoforms are first filtered by TSL (e.g. TNMD: the TSL 3 transcript is excluded under `TSL<=2`). The page shows the filter and the plot marks excluded transcripts.
+- **Origin:** by design.
+- **Fix if wanted:** reword to "shared by all isoforms that pass the TSL filter".
+
+## 8. A FASTA junction marker counts as one base of spacing
+
+- **Where:** `src/probedesign/core.py` (fixed- and mixed-length DP), `src/probedesign/hcr.py` (pair DP).
+- **What:** the spacing between probes is measured in positions of the joined string, so a `>` between two FASTA entries counts as one base. Probes on either side of a junction can be one base closer in the RNA than the spacer requires.
+- **Origin:** inherited (`find_best_matches.m`, legacy `probe_design.py:180,207`).
+- **Impact:** only when separate FASTA entries are contiguous in the RNA, e.g. exons given as separate records. With the default spacer of 3, the real gap is still 2 bases.
+
+## 12. smFISH crash on a sequence shorter than the probe
+
+- **Where:** `src/probedesign/core.py` `find_best_probes()`.
+- **What:** a sequence shorter than the oligo length gives an empty DP table, and indexing `[0][0]` raises `IndexError` instead of a clear message. HCR already reports "Sequence too short".
+- **Origin:** inherited (`findprobesHD.m:126` has no guard either).
+- **Fix if wanted:** return an empty result, or raise a clear error, before the DP when `len(seq) < oligo_length`.
+
+## 13. Negative spacing accepted on the command line
+
+- **Where:** `src/probedesign/cli.py` (`-s/--spacer-length` for `design`, `--pair-spacing` for `hcrdesign`).
+- **What:** both are plain `int`. `--pair-spacing -52` makes the HCR DP reuse the same position and report duplicate pairs; values below −52 can raise `IndexError`. The app already sets a minimum of 0.
+- **Origin:** introduced. MATLAB `findprobesHD.m:60` required a positive integer spacer.
+- **Fix if wanted:** `type=click.IntRange(min=0)` on both options.
+
+## 16. Mask coverage over 100%
+
+- **Where:** `src/probedesign/provenance.py` `_coverage()`.
+- **What:** coverage is the count of mask letters divided by `length_nt`, which excludes `>` junction markers. Edge cases such as an all-N input can show more than 100%.
+- **Origin:** introduced (run-header code).
+- **Impact:** cosmetic; only the `#` header line of `_seq.txt` / `_HCR_seq.txt`.
+
+## 17. Empty raw bowtie output not offered in the app
+
+- **Where:** `streamlit_app/utils.py` (smFISH and HCR batch ZIPs), `streamlit_app/pages/smfish.py` and `pages/hcr.py` (single-result downloads).
+- **What:** with "Save raw bowtie output" on, the app includes a raw file only when its text is non-empty, while the file writers (`output.py`, `hcr_output.py`) write it whenever it is not `None`. A run where bowtie found no hits therefore gets an empty raw file on disk but no download button and no ZIP entry.
+- **Origin:** introduced (smFISH app code; the HCR downloads added in the 2026-11-26 fixes copied the same check).
+- **Impact:** the absence of hits is still visible in `_seq.txt` and in the hits files; only the empty raw file is missing.
+- **Fix if wanted:** test `is not None` instead of truthiness in the app.
+
+## 18. A file upload that isn't UTF-8 crashes the page
+
+- **Where:** `streamlit_app/utils.py` `save_uploaded_file_to_temp()`.
+- **What:** uploads are decoded with `.decode('utf-8')` and no error handling, so a FASTA saved in another encoding (e.g. Latin-1 with an accented character in a header) raises `UnicodeDecodeError` and stops the page instead of showing a message.
+- **Origin:** introduced (app code).
+- **Fix if wanted:** catch `UnicodeDecodeError` and show an error, or decode with `errors="replace"` (headers only carry names, and sequence lines are cleaned anyway).

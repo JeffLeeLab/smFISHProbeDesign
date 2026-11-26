@@ -70,6 +70,7 @@ TransQuant is pinned to a git tag in **three** places — bump all together: `en
 
 ## smFISH algorithm
 
+0. Input cleaning (`clean_sequence()`): U → T; IUPAC ambiguity and other letters → N, so length and coordinates are kept; non-letters are dropped.
 1. Badness per position = `(ΔG − target)²`; `inf` for invalid chars or ΔG outside the allowable range. Defaults: target −23, range −26 to −20 kcal/mol.
 2. Masks, each a line in `_seq.txt`:
    - **R** repeats — N's in input, `--repeatmask-file`, or RepeatMasker
@@ -81,7 +82,7 @@ TransQuant is pinned to a git tag in **three** places — bump all together: `en
 
 ## HCR
 
-Each pair is two 25-nt halves with a 2-nt gap; the 52-nt block is the DP unit. The halves hybridise independently, so ΔG is per half: target −31, strict range −35 to −27. `--asymmetric-gibbs` lets one half go down to `--lenient-gibbs-min` (−42); `--asymmetric-bowtie` requires only one half to be bowtie-clean. `--pair-spacing` (gap between blocks) defaults to 3. There are 13 amplifiers (`AMPLIFIER_TABLE` in `hcr.py`). Always use `hcrdesign`, never `design -l 52`.
+Each pair is two 25-nt halves with a 2-nt gap; the 52-nt block is the DP unit. The halves hybridise independently, so ΔG is per half: target −31, strict range −35 to −27. `--asymmetric-gibbs` lets one half go down to `--lenient-gibbs-min` (−42); `--asymmetric-bowtie` requires only one half to be bowtie-clean. `--pair-spacing` (gap between blocks) defaults to 3. The 2-nt gap must be plain a/c/g/t; `>` or `n` there rejects the pair. There are 13 amplifiers (`AMPLIFIER_TABLE` in `hcr.py`). Always use `hcrdesign`, never `design -l 52`.
 
 ## Masking setup
 
@@ -126,6 +127,8 @@ python -m pytest tests/
   - mixed length;
   - KRT19 and mouseMITF with pseudogene and genome masks. These skip if bowtie or the indices are missing.
 - `test_idt.py`: IDT plate gene labels, parsing, packing, sheet/file names, `.xlsx` round trip, `idtplate` CLI.
+- `test_sequence.py`: sequence cleaning (U → T, ambiguity → N) and its effect on designs.
+- `test_app_utils.py`: app helpers: pasted-FASTA validation, batch name de-duplication, HCR batch ZIP contents.
 - `test_provenance.py`: the `#` run header. It covers:
   - header fields;
   - the overlay being unchanged;

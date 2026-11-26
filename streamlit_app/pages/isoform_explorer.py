@@ -47,8 +47,8 @@ search_text = st.sidebar.text_input(
 if search_text.strip():
     q = search_text.strip().lower()
     mask = (
-        meta_df["gene_id"].str.lower().str.contains(q, na=False)
-        | meta_df["gene_name"].str.lower().str.contains(q, na=False)
+        meta_df["gene_id"].str.lower().str.contains(q, na=False, regex=False)
+        | meta_df["gene_name"].str.lower().str.contains(q, na=False, regex=False)
     )
     filtered_df = meta_df[mask]
 else:

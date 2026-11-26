@@ -368,6 +368,8 @@ def _show_hcr_results():
                 idt_name, idt_xlsx, idt_warnings = idt_plate_for_run(oligos_content)
             except ImportError as e:
                 st.caption(str(e))
+            except ValueError as e:
+                st.caption(f"IDT plate not available: {e}")
             else:
                 st.download_button(
                     label="Download IDT plate (.xlsx)",
@@ -379,6 +381,24 @@ def _show_hcr_results():
                 )
                 for w in idt_warnings:
                     st.caption(w)
+
+        # Same file names as hcr_output.write_hcr_output_files
+        if result.bowtie_pseudogene_raw:
+            st.download_button(
+                label="Download HCR_bowtie_pseudogene_raw.txt",
+                data=result.bowtie_pseudogene_raw,
+                file_name=f"{prefix}_HCR_bowtie_pseudogene_raw.txt",
+                mime="text/plain",
+                key="hcr_dl_pseudo_raw",
+            )
+        if result.bowtie_genome_raw:
+            st.download_button(
+                label="Download HCR_bowtie_genome_raw.txt",
+                data=result.bowtie_genome_raw,
+                file_name=f"{prefix}_HCR_bowtie_genome_raw.txt",
+                mime="text/plain",
+                key="hcr_dl_genome_raw",
+            )
 
 
 # ══════════════════════════════════════════════════════════════════════════════

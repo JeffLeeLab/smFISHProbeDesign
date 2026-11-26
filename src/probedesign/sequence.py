@@ -80,16 +80,35 @@ def has_invalid_chars(seq: str) -> bool:
 
 
 def clean_sequence(seq: str, keep_chars: str = 'actgxn>') -> str:
-    """Clean a sequence by keeping only specified characters.
+    """Clean a sequence into the lowercase alphabet the designers work on.
 
-    Converts to lowercase and removes any character not in keep_chars.
+    Rules, applied per character after lowercasing:
+
+    - characters in ``keep_chars`` are kept as they are;
+    - ``u`` (RNA) becomes ``t``;
+    - any other ASCII letter (IUPAC ambiguity codes R, Y, S, W, K, M, B, D,
+      H, V, or anything else) becomes ``n``. Length is preserved, so
+      coordinates still match the input, and the position is unusable for
+      probes, just like an N in the input;
+    - everything else (whitespace, digits, ``-``, ``*``, ...) is removed.
+
+    The target sequence and a repeat-masked copy of it (``--repeatmask-file``
+    or RepeatMasker output) go through the same rules, so their lengths stay
+    aligned.
 
     Args:
         seq: Input sequence
-        keep_chars: String of characters to keep (lowercase)
+        keep_chars: Characters kept unchanged (lowercase)
 
     Returns:
         Cleaned sequence in lowercase
     """
-    seq = seq.lower()
-    return ''.join(c for c in seq if c in keep_chars)
+    out = []
+    for c in seq.lower():
+        if c in keep_chars:
+            out.append(c)
+        elif c == 'u':
+            out.append('t')
+        elif 'a' <= c <= 'z':
+            out.append('n')
+    return ''.join(out)

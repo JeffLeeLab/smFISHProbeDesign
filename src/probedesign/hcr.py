@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .thermodynamics import gibbs_rna_dna, tm_rna_dna
-from .sequence import reverse_complement, percent_gc, has_invalid_chars, clean_sequence
+from .sequence import (
+    reverse_complement, percent_gc, has_invalid_chars, clean_sequence, is_valid_sequence,
+)
 from .fasta import read_fasta, sequences_to_single_string, get_basename
 from .masking import has_homopolymer, has_dinucleotide_repeat
 from .provenance import new_run_info, bowtie_mask_record
@@ -181,8 +183,10 @@ def calculate_pair_badness(
             if any(nuc_mask_r[p:p + HALF_LENGTH]) or any(nuc_mask_r[right_pos:right_pos + HALF_LENGTH]):
                 continue  # pair_badness[p] stays inf
 
-        # Junction marker in gap
-        if '>' in seq[p + HALF_LENGTH:p + HALF_LENGTH + GAP_LENGTH]:
+        # Gap must be plain a/c/g/t. A '>' junction marker, an 'n' (e.g. the
+        # single N Isoform Explorer puts between non-contiguous constitutive
+        # intervals) or an 'x' means the true gap between the halves is unknown.
+        if not is_valid_sequence(seq[p + HALF_LENGTH:p + HALF_LENGTH + GAP_LENGTH]):
             continue  # pair_badness[p] stays inf
 
         # Bounds check for badness arrays

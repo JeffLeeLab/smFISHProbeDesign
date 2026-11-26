@@ -184,12 +184,48 @@ class TestJunctionAndGap:
         pbad, _ = calculate_pair_badness(concatenated)
         assert not math.isfinite(pbad[0]), "Pair spanning junction should be invalid"
 
-    def test_n_in_gap_valid(self):
-        """N's at gap positions don't invalidate the pair."""
-        seq = N_IN_GAP_SEQ
-        # N's are at positions 25-26 (gap), but halves are clean
+    def test_n_in_gap_invalid(self):
+        """An 'n' in the 2-nt gap invalidates the pair (true gap unknown).
+
+        Isoform Explorer joins non-contiguous constitutive intervals with a
+        single N, so a pair whose gap holds an N straddles an exon junction.
+        """
+        # Same halves as BOTH_STRICT_SEQ; only the gap differs
+        assert N_IN_GAP_SEQ[:25] == BOTH_STRICT_SEQ[:25]
+        assert N_IN_GAP_SEQ[27:] == BOTH_STRICT_SEQ[27:]
+        pbad, _ = calculate_pair_badness(N_IN_GAP_SEQ)
+        assert not math.isfinite(pbad[0]), "N's in gap should invalidate pair"
+        # Plain a/c/g/t in the gap: the pair is placed
+        pbad_ok, _ = calculate_pair_badness(BOTH_STRICT_SEQ)
+        assert math.isfinite(pbad_ok[0])
+
+    @pytest.mark.parametrize("gap", ["na", "an", "nn", "xa", "ax", ">a"])
+    def test_non_acgt_gap_invalid(self, gap):
+        """Any character other than a/c/g/t in the gap invalidates the pair."""
+        seq = BOTH_STRICT_SEQ[:25] + gap + BOTH_STRICT_SEQ[27:]
         pbad, _ = calculate_pair_badness(seq)
-        assert math.isfinite(pbad[0]), "N's in gap should not invalidate pair"
+        assert not math.isfinite(pbad[0])
+
+    @pytest.mark.parametrize("gap", ["ac", "gt", "ta", "cg"])
+    def test_acgt_gap_valid(self, gap):
+        """Any plain a/c/g/t gap keeps the pair."""
+        seq = BOTH_STRICT_SEQ[:25] + gap + BOTH_STRICT_SEQ[27:]
+        pbad, _ = calculate_pair_badness(seq)
+        assert math.isfinite(pbad[0])
+
+    def test_n_in_gap_not_placed_end_to_end(self):
+        """design_hcr_probes places no pair whose gap holds the N from a
+        single-N junction, but places it when the gap is plain sequence."""
+        n_path = _write_temp_fasta(N_IN_GAP_SEQ)
+        ok_path = _write_temp_fasta(BOTH_STRICT_SEQ)
+        try:
+            n_result = design_hcr_probes(n_path, n_pairs=1, amplifier="B1")
+            ok_result = design_hcr_probes(ok_path, n_pairs=1, amplifier="B1")
+        finally:
+            os.unlink(n_path)
+            os.unlink(ok_path)
+        assert len(n_result.pairs) == 0
+        assert len(ok_result.pairs) == 1
 
 
 class TestSequenceLength:
@@ -269,9 +305,13 @@ class TestBowtieFiltering:
 class TestRMask:
     """Tests for R-mask (repeat) handling."""
 
-    def test_r_mask_n_in_gap_ignored(self):
-        """R-mask at gap positions is ignored — pair remains valid."""
-        seq = N_IN_GAP_SEQ
+    def test_r_mask_in_gap_ignored(self):
+        """R-mask at gap positions is ignored — pair remains valid.
+
+        (The gap holds real bases here; an 'n' in the gap itself is rejected,
+        see TestJunctionAndGap.)
+        """
+        seq = BOTH_STRICT_SEQ
         # R-mask only at gap positions 25-26
         r_mask = [0] * 25 + [1, 1] + [0] * 25
         pbad, _ = calculate_pair_badness(seq, nuc_mask_r=r_mask)

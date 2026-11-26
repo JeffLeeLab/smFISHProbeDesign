@@ -331,6 +331,8 @@ def _show_single_results():
                 idt_name, idt_xlsx, idt_warnings = idt_plate_for_run(oligos_content)
             except ImportError as e:
                 st.caption(str(e))
+            except ValueError as e:
+                st.caption(f"IDT plate not available: {e}")
             else:
                 st.download_button(
                     label="Download IDT plate (.xlsx)",

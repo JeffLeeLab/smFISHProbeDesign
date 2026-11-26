@@ -1,0 +1,111 @@
+# Genome mask: how bowtie hits are counted
+
+Status: **open — no code changed yet.** Decision needed (see [Options](#options)).
+
+## Summary
+
+The genome mask (B) masks an n-mer of the target when it occurs more than a threshold number of times in the genome: 12-mers > 4000, 14-mers > 500, 16-mers > 20.
+
+- **Legacy (MATLAB and Python 2)** counted only the copies on the genome assembly's **+ strand**. It ran bowtie with `-k 1` and used the default-output column 7 plus 1 as the count.
+- **The current package** runs bowtie with `-k 5000/1000/100`. It still uses column 7 plus 1, but takes it from the *last* reported line, which in practice counts the copies on the **− strand**. This was an unintended change made during the port: commit `b5272dc` by Arjun Raj, co-authored with Claude Opus 4.5, on 2026-01-20 (see [Why the port changed `-k`](#why-the-port-changed--k)).
+- **Neither** version counts all copies. Repeats sit about equally on both strands, so the true count is about twice the legacy count (median ratio 2.00).
+
+The current code therefore matches neither legacy nor the true count. On CDKN1A it shares only 27 of 32 probes with the MATLAB reference. Restoring the legacy count reproduces all three MATLAB references exactly.
+
+## Background
+
+### What bowtie reports
+
+Every legacy and current route runs bowtie 1 on each n-mer of the target (`-f -v 0 --quiet`). Bowtie searches the stored strand of the genome assembly and its reverse complement, and prints one line per alignment. Column 2 holds the strand (`+`/`-`).
+
+From the bowtie 1 manual ([MANUAL.markdown](https://github.com/BenLangmead/bowtie/blob/master/MANUAL.markdown), "Default bowtie output" and "Reporting"):
+
+> **`-k <int>`** — Report up to `<int>` valid alignments per read or pair (default: 1).
+
+> **Column 7** — […] this column contains the number of other instances where the same sequence aligned against the same reference characters as were aligned against in the reported alignment. This is *not* the number of other places the read aligns with the same number of mismatches. The number in this column is generally not a good proxy for that number (e.g., the number in this column may be '0' while the number of other alignments with the same number of mismatches might be large).
+
+In practice, column 7 plus 1 gives the number of copies **on the strand of the reported alignment**. Bowtie finds forward-strand alignments first, so:
+
+| Setting | Lines per n-mer | Column 7 + 1 of the line used |
+|-|-|-|
+| `-k 1` (legacy) | 1, usually the `+` hit | copies on `+` (or on `−` if there are none on `+`) |
+| `-k 100` etc. (current, last line kept) | all hits, `+` then `−` | copies on `−` (or on `+` if there are none on `−`) |
+| Number of lines with `-k N` | all hits, up to N | all copies, both strands (exact up to N) |
+
+Checked against every n-mer of the three reference genes, excluding n-mers whose count hit the `-k` cap:
+
+| Gene | Tier | N-mers with hits | Legacy = + count | Current = − count | Median (true / legacy) |
+|-|-|-|-|-|-|
+| KRT19 | 12/14/16-mer | 1374 / 1375 / 1359 | 100% | 100% | 2.01 / 2.06 / 2.00 |
+| mouseMITF | 12/14/16-mer | 4656 / 4619 / 3520 | 99.8% / 100% / 100% | 99.9% / 100% / 100% | 2.00 / 2.00 / 2.00 |
+| CDKN1A | 12/14/16-mer | 2081 / 2094 / 2083 | 99.95% / 100% / 100% | 99.9% / 100% / 100% | 1.99 / 1.95 / 2.00 |
+
+### Which strand matters biologically
+
+The genome indices (GRCh38 no-alt, mm10, BDGP6) are whole-genome DNA stored as one strand. A − strand gene's mRNA appears in the index reverse-complemented, so bowtie finds it only through the reverse-complement search, as a `−` hit. Each genomic copy is reported exactly once, as `+` or `−`. A copy on either strand can be transcribed into RNA that the probe would bind.
+
+The "+ strand" of an assembly is a convention. Counting only the + strand therefore has no biological basis: it is a strand-independent measure only because repeats are spread about evenly over both strands. The legacy count is in effect about half the true count.
+
+(The pseudogene index is a separate case. Its pseudogene.org sequences appear to be stored in the pseudogene's own reading direction, so `−` hits there over-mask slightly. That mask fires on any single hit, and it is not part of this issue.)
+
+## Evidence: effect on masks and probes
+
+For each method, the design used the regression-test settings: pseudogene and genome masks on, `spacer_length=2`, and the L mask off (`hp/di = 10`). The mouseMITF and CDKN1A designs also used their repeat-mask files. The references are the MATLAB `findprobesLocal` outputs in `tests/regression/`, which were made with the genome mask on (its default).
+
+| Gene (length) | Genome-masked positions: legacy / current / all copies | Probes shared with MATLAB reference: legacy / current / all copies |
+|-|-|-|
+| KRT19_withUTRs (1391 nt) | 71 / 73 / 197 | **6/6** / 6/6 / 5/6 |
+| mouseMITF (4800 nt) | 631 / 662 / 1292 | **24/24** / 24/24 / 22/24 |
+| CDKN1A (2118 nt) | 302 / 307 / 446 | **32/32** / 27/32 / 24/32 (30 probes found) |
+
+- The legacy count reproduces all three references exactly.
+- The current code drifts on CDKN1A. The regression test for CDKN1A uses the genome-mask-*off* reference, so this drift was never caught.
+- Counting all copies with the unchanged thresholds masks 1.5–2.8× more positions and changes probes in all three genes. In effect it halves every threshold.
+
+## Why the port changed `-k`
+
+The genome-tier `-k` values were set when bowtie masking was first added to the Python package:
+
+| | |
+|-|-|
+| Commit | `b5272dc` ("Add bowtie-based masking and update documentation") |
+| Author | Arjun Raj, co-authored with Claude Opus 4.5 (`Co-Authored-By` trailer) |
+| Date | 2026-01-20 |
+| Change | new `src/probedesign/masking.py`; `genome_mask()` calls `run_bowtie(..., max_hits=5000 / 1000 / 100)` for the 12/14/16-mer tiers |
+| Validation reported in the commit message | KRT19_withUTRs 6/6 match with MATLAB; CDKN1A_32 26/32, put down to repeat masking not yet being implemented |
+
+The values and the column-7 parsing have not changed since. The only later commit to touch these lines was `540c254` (jefflee1103, 2026-02-18, "Streamlit app initialised"), which made `run_bowtie()` also return the raw bowtie text and left `-k` and the counting as they were.
+
+The commit added the comment "We need -k to be high enough to count hits above threshold". The reasoning was that `-k` caps the number of reported hits, so a count above 20 needs `-k` above 20. That reasoning holds only if the hits are then counted by lines. The parsing (column 7 plus 1, keeping the last value) was copied unchanged from legacy `bowtie_search.py`, so the change shifted which strand gets counted without making the count total. `docs/probe_design_principles.md` (section 6C, step 3) documents the same formula.
+
+## Where the thresholds come from
+
+They are unchanged from legacy (`findprobesHD.m`, `findprobesLocal.m`, `find_probes.py`). No calibration data or rationale was found in the repository. All past designs that used them, including every MATLAB reference, applied them to the + strand count.
+
+## Options
+
+| | Change | Probes vs MATLAB references | Scientific meaning | Cost |
+|-|-|-|-|-|
+| **A. Restore legacy** | `-k 1` for the genome tiers, keep column 7 + 1 | identical (verified 3/3) | + strand copies, about half the total; same stringency as all historical designs | smallest change; faster |
+| **B. Count all copies, same thresholds** | count lines with `-k 5000/1000/100` | changes (5/6, 22/24, 24/32) | true copy number, but about 2× stricter than any historical design | changes outputs; thresholds not validated at this stringency |
+| **C. Count all copies, doubled thresholds** | count lines; thresholds 8000/1000/40, with `-k` above each | not verified; expected close to legacy | true copy number at about legacy stringency, strand-independent by construction | new thresholds need validation; 12-mer pass needs `-k` > 8000 (slower) |
+| D. Keep current | none | drifts (27/32 on CDKN1A) | − strand copies; matches neither legacy nor the truth | not recommended |
+
+### Recommendation
+
+**A (restore legacy)**, together with:
+
+- a regression test against the genome-mask-on `CDKN1A_32_oligos.txt` reference, so this drift is caught in future;
+- correcting `docs/probe_design_principles.md` §6C to say what the count actually measures.
+
+Under a "change inherited behaviour only with strong justification" standard, A is the only option that is both justified by evidence and returns to inherited behaviour. The current behaviour is the unjustified deviation. Option C is the scientifically cleaner long-term choice, but it changes the masking definition, so it should be validated, for example by comparing smFISH spot specificity, before adoption.
+
+## Reproducing
+
+```bash
+# One 16-mer, fly genome: 10 copies on +, 15 on −, 25 in total
+printf '>0\nATCGGATATTTAGGGG\n' | bowtie -f -v 0 -k 1   --quiet -x bowtie_indexes/drosophila - | cut -f2,7   # + 9   -> legacy 10
+printf '>0\nATCGGATATTTAGGGG\n' | bowtie -f -v 0 -k 100 --quiet -x bowtie_indexes/drosophila - | cut -f2 | sort | uniq -c
+```
+
+The per-gene tables above came from a script that runs each tier with `-k 1` and `-k N`, derives the three counts, and re-runs `design_probes()` with each count patched into `masking.run_bowtie` (2026-11-26, bowtie 1.3 from the `probedesign` env).

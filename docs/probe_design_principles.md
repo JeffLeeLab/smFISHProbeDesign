@@ -35,7 +35,8 @@ Input FASTA
 [1] Parse & Concatenate multi-entry FASTA (exon junctions marked with '>')
     |                                                       Code: fasta.py
     v
-[2] Clean Sequence (lowercase; keep only a,c,t,g,n,>)
+[2] Clean Sequence (lowercase; keep a,c,t,g,n,x,>; u -> t;
+    |                  other letters, e.g. IUPAC R/Y/W -> n; drop non-letters)
     |                                                       Code: sequence.py
     v
 [3] Calculate Badness (thermodynamic scoring per position)
@@ -601,7 +602,7 @@ Both initiator tails point inward toward the gap. The initiator and spacer seque
 ### Pair Badness (`calculate_pair_badness()`)
 
 1. Compute 25-nt badness with the smFISH formula (Section 4) against the **strict** range (default target −31, range −35 to −27 kcal/mol per half). Apply the L mask to each half.
-2. A pair at `p` is invalid (`inf`) if either half overlaps the R mask, or the 2-nt gap contains a `>` junction.
+2. A pair at `p` is invalid (`inf`) if either half overlaps the R mask, or the 2-nt gap contains anything other than a/c/g/t: a `>` junction, or an `n` (such as the separator Isoform Explorer puts between non-contiguous constitutive intervals, where the true gap is unknown).
 3. ΔG score = `badness(left) + badness(right)`. With `--asymmetric-gibbs`, one half may instead use the **lenient** range (`--lenient-gibbs-min`, default −42, up to the strict max). The better of left-strict and right-strict is kept, and the orientation is recorded.
 4. P/B mask: by default both halves must be free of pseudogene/genome hits. `--asymmetric-bowtie` requires only one clean half.
 
