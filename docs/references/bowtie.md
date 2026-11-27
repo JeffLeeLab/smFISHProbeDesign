@@ -23,7 +23,7 @@ mamba activate probedesign
 bowtie --version
 ```
 
-The `defaults` channel is deliberately not used; see `environment.yml`.
+The `defaults` channel is deliberately not used; see `environment.yml`. Keep `--channel-priority strict`: without it, conda/mamba can resolve `bowtie` from the wrong channel and install the wrong package or version.
 
 ## Index Setup
 
@@ -52,6 +52,8 @@ bowtie-build ../data/pseudogeneDBs/elegans.fasta    celegansPseudo   # optional,
 | drosophila | `BDGP6.zip` | `drosophila` | ~176 MB |
 
 Use `./setup_all.sh --skip-genome` to skip this download.
+
+Why download rather than build: building `.ebwt` genome indexes with `bowtie-build` takes 1–3 hours and ~16 GB RAM for human. The pre-built `.bt2` files for all three species download in about 12 minutes. Bowtie 1.3+ reads them directly; this was checked with hits on all three genomes.
 
 ### Index Names
 

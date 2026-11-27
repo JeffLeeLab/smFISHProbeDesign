@@ -1,6 +1,6 @@
 # HCR Split-Initiator Probe Designer — Implementation Plan
 
-> **Status**: Implemented (`8917ef4`, 2026-02-28; initiator orientation fix `edd2446`). Historical design plan: where it disagrees with the code, the code wins (e.g. there is no `apply_hcr_masks()`). Current behaviour is in [algorithm.md](../references/algorithm.md#10-hcr-split-initiator-probes).
+> **Status**: Implemented (`8917ef4`, 2026-02-28; initiator orientation fix `edd2446`). Historical design plan: where it disagrees with the code, the code wins (e.g. there is no `apply_hcr_masks()`). Known differences: `--pair-spacing` defaults to **3**, not 2; an `n` (or `>`) in the 2-nt gap **rejects** the pair rather than being allowed; the output flag is `-o/--output`, not `--output-name`, and `--save-bowtie-raw` exists; the app is a multipage app, not two tabs. Current behaviour is in [algorithm.md](../references/algorithm.md#10-hcr-split-initiator-probes).
 
 ## 1. Critical Assessment of Design Principles
 

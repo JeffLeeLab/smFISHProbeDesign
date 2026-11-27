@@ -2,7 +2,7 @@
 
 > **Purpose**: Document how the ProbeDesign Python pipeline generates, scores, filters, and selects oligonucleotide probes for smFISH (Sections 1–9) and HCR v3 split-initiator pairs (Section 10).
 > **Code base**: `src/probedesign/` in `JeffLeeLab/smFISHProbeDesign`. Code references give the file (and function where useful). They leave out line numbers, which go stale.
-> **Last updated**: 2026-11-02
+> **Last updated**: 2026-11-27
 
 ---
 
@@ -360,8 +360,10 @@ Each pass:
    ```
    bowtie -f -v 0 -k <max_hits> --quiet <genome_index> -
    ```
-3. Count total hits per position: `num_other_alignments + 1`
-4. Positions with hits > threshold get masked (extended across the mer window)
+3. Take the hit count from bowtie's column 7 plus 1 on the **last** reported line for each n-mer
+4. Positions with a count above the threshold get masked (extended across the mer window)
+
+**The count is not the total number of genome copies.** Column 7 plus 1 counts copies on the strand of the line it comes from. Bowtie reports `+` hits before `−` hits, so keeping the last line counts **− strand copies only**, about half the true total. Legacy (MATLAB, `-k 1`) counted + strand copies only. Which count to use is an open decision: see [genome-mask-hit-counting.md](../issues/genome-mask-hit-counting.md).
 
 The three masks are combined with **OR logic**: if any pass masks a position, it is masked.
 
@@ -369,12 +371,13 @@ The three masks are combined with **OR logic**: if any pass masks a position, it
 
 | Species | Index Prefix | Source |
 |---------|-------------|--------|
-| human | `GCA_000001405.15_GRCh38_no_alt_analysis_set` | Pre-built from JHU FTP |
-| mouse | `mm10` | Pre-built from JHU FTP |
-| drosophila | `drosophila` | Build from dm6 or rename pre-built |
-| elegans | `celegans` | Build or download |
-| rat | `rat` | Build or download |
-| cow | `cow` | Build or download |
+| human | `GCA_000001405.15_GRCh38_no_alt_analysis_set` | `setup_all.sh` downloads `GRCh38_noalt_as.zip` (genome-idx S3) |
+| mouse | `mm10` | `setup_all.sh` downloads `mm10.zip` (genome-idx S3) |
+| drosophila | `drosophila` | `setup_all.sh` downloads `BDGP6.zip` (genome-idx S3), renamed |
+| elegans | `celegans` | Build it yourself |
+| rat | `rat` | Build it yourself |
+
+`GENOME_INDEXES` in `masking.py` also has a `cow` entry, but neither the CLI nor the app offers it.
 
 **Code reference:** `src/probedesign/masking.py` — `genome_mask()`
 
@@ -399,7 +402,7 @@ for i in range(len(badness)):
         badness[i] = inf
 ```
 
-**Important ordering:** The F mask (in the output visualization) is computed from the **pre-masking** badness. This matches the MATLAB behavior where `mask_string(inseq, badness==inf, 'F')` is called before alignment masking is applied to the badness array.
+**Important ordering:** The F mask (in the output visualization) is computed from the **pre-masking** badness, so F marks only positions that fail on thermodynamics, not positions that are also masked by R/P/B/L.
 
 ---
 
@@ -515,7 +518,20 @@ For each selected position `i`:
 
 The reference files in `tests/regression/` lack the Start column.
 
-**`_seq.txt`** — Visual alignment wrapped at 110 characters:
+**`_seq.txt`** — starts with a `#` run header, then the visual alignment.
+
+The header (`provenance.format_header()`) records how the file was made, so a design can be traced and rerun:
+
+- version, git hash, mode (smFISH / HCR) and timestamp;
+- the equivalent CLI command (`provenance.build_command()`);
+- input file name, length and number of FASTA entries;
+- the design parameters actually used;
+- each mask's status. For bowtie masks this includes the index name and a fingerprint, or `FAILED` with a reason;
+- the result: probes found, score, and how much of the sequence each mask covers.
+
+Files are named by basename or upload name only, never by a temp or server path.
+
+The visual alignment is wrapped at 110 characters:
 
 | Line | Content |
 |------|---------|
@@ -631,7 +647,7 @@ Thermodynamic constants (salt, primer concentration, temperature) match smFISH.
 ### Outputs (`hcr_output.py`)
 
 - `_HCR_oligos.txt`: `pair, half, start, GC%, Tm, Gibbs, strict, full_oligo, name`
-- `_HCR_seq.txt`: sequence map with mask lines and pair annotations
+- `_HCR_seq.txt`: `#` run header (as for smFISH `_seq.txt`), then the sequence map with mask lines and pair annotations
 - `_HCR_hits.txt`: per-half bowtie hit counts
 - `_HCR_bowtie_*_raw.txt`: only with `--save-bowtie-raw`
 
