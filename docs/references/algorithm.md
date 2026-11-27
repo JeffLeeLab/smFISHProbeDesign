@@ -587,6 +587,8 @@ With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-positi
 
 HCR v3 probes have their own pipeline: `probedesign hcrdesign` → `design_hcr_probes()` in `hcr.py`. Don't use `design -l 52` for HCR. That treats the pair as one 52-nt duplex, but the two halves hybridise independently.
 
+**Method reference:** Choi HMT, Schwarzkopf M, Fornace ME, et al. (2018). Third-generation in situ hybridization chain reaction: multiplexed, quantitative, sensitive, versatile, robust. *Development* 145(12): dev165753. [doi:10.1242/dev.165753](https://doi.org/10.1242/dev.165753)
+
 ### Pair Geometry
 
 ```
@@ -633,6 +635,6 @@ Thermodynamic constants (salt, primer concentration, temperature) match smFISH.
 - `_HCR_hits.txt`: per-half bowtie hit counts
 - `_HCR_bowtie_*_raw.txt`: only with `--save-bowtie-raw`
 
-**Tests:** `tests/test_hcr.py`. **Design background:** [hcr_designer_plan.md](hcr_designer_plan.md).
+**Tests:** `tests/test_hcr.py`. **Design background:** [hcr-designer.md](../history/hcr-designer.md).
 
 `tests/regression/EIF1_CDS_HCR/` predates `hcrdesign`. It holds an old single-52-mer design and is not a reference for this pipeline.

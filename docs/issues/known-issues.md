@@ -6,7 +6,7 @@ From the code review of 2026-11-26 (Codex gpt-6.2-astra, cross-checked by hand a
 
 | # | Issue | Origin | Severity | Status |
 |-|-|-|-|-|
-| 1 | Genome mask counts hits on one strand only | Port change of inherited behaviour | High | Decision pending; see [genome_mask_hit_counting.md](genome_mask_hit_counting.md) |
+| 1 | Genome mask counts hits on one strand only | Port change of inherited behaviour | High | Decision pending; see [genome-mask-hit-counting.md](genome-mask-hit-counting.md) |
 | 5 | Repeat-mask file: reused across a batch; length not checked | App: introduced; length check: inherited | Medium | Not fixed |
 | 7 | Isoform Explorer caption says "shared by all isoforms" | By design | — | Wording only |
 | 8 | A FASTA junction marker counts as one base of spacing | Inherited | Low | Not fixed |
@@ -22,7 +22,7 @@ Issues 17 and 18 were noticed while the fixes were being made, not in the review
 
 ## 1. Genome mask counts hits on one strand only
 
-See [genome_mask_hit_counting.md](genome_mask_hit_counting.md). In short, legacy counted + strand copies and the current code counts − strand copies; neither counts all copies. The current code no longer reproduces the genome-mask-on CDKN1A MATLAB reference (27/32 probes).
+See [genome-mask-hit-counting.md](genome-mask-hit-counting.md). In short, legacy counted + strand copies and the current code counts − strand copies; neither counts all copies. The current code no longer reproduces the genome-mask-on CDKN1A MATLAB reference (27/32 probes).
 
 ## 5. Repeat-mask file reused across a batch; length not checked
 

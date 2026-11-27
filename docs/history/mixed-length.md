@@ -1,6 +1,6 @@
 # Mixed-Length Probe Design: Implementation Plan
 
-> **Status**: Implemented (`383cae7`, 2026-02-19). Historical design plan: where it disagrees with the code, the code wins. Current behaviour is in [probe_design_principles.md](probe_design_principles.md#7-dynamic-programming-optimization).
+> **Status**: Implemented (`383cae7`, 2026-02-19). Historical design plan: where it disagrees with the code, the code wins. Current behaviour is in [algorithm.md](../references/algorithm.md#7-dynamic-programming-optimization).
 
 ## 1. Critical Analysis: Does the Logic Make Sense?
 

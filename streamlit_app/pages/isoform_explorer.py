@@ -6,7 +6,7 @@ to the smFISH / HCR probe designer.
 
 Self-contained: does not touch the probe-design code paths.
 Data: Ensembl v113 Parquet under data/isoform_explorer/, built by
-docs/isoform_explorer/export_to_parquet.R then convert_to_parquet.py.
+scripts/isoform_explorer/export_to_parquet.R then convert_to_parquet.py.
 """
 from __future__ import annotations
 

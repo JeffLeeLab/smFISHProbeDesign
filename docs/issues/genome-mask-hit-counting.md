@@ -76,7 +76,7 @@ The genome-tier `-k` values were set when bowtie masking was first added to the 
 
 The values and the column-7 parsing have not changed since. The only later commit to touch these lines was `540c254` (jefflee1103, 2026-02-18, "Streamlit app initialised"), which made `run_bowtie()` also return the raw bowtie text and left `-k` and the counting as they were.
 
-The commit added the comment "We need -k to be high enough to count hits above threshold". The reasoning was that `-k` caps the number of reported hits, so a count above 20 needs `-k` above 20. That reasoning holds only if the hits are then counted by lines. The parsing (column 7 plus 1, keeping the last value) was copied unchanged from legacy `bowtie_search.py`, so the change shifted which strand gets counted without making the count total. `docs/probe_design_principles.md` (section 6C, step 3) documents the same formula.
+The commit added the comment "We need -k to be high enough to count hits above threshold". The reasoning was that `-k` caps the number of reported hits, so a count above 20 needs `-k` above 20. That reasoning holds only if the hits are then counted by lines. The parsing (column 7 plus 1, keeping the last value) was copied unchanged from legacy `bowtie_search.py`, so the change shifted which strand gets counted without making the count total. `docs/references/algorithm.md` (section 6C, step 3) documents the same formula.
 
 ## Where the thresholds come from
 
@@ -96,7 +96,7 @@ They are unchanged from legacy (`findprobesHD.m`, `findprobesLocal.m`, `find_pro
 **A (restore legacy)**, together with:
 
 - a regression test against the genome-mask-on `CDKN1A_32_oligos.txt` reference, so this drift is caught in future;
-- correcting `docs/probe_design_principles.md` §6C to say what the count actually measures.
+- correcting `docs/references/algorithm.md` §6C to say what the count actually measures.
 
 Under a "change inherited behaviour only with strong justification" standard, A is the only option that is both justified by evidence and returns to inherited behaviour. The current behaviour is the unjustified deviation. Option C is the scientifically cleaner long-term choice, but it changes the masking definition, so it should be validated, for example by comparing smFISH spot specificity, before adoption.
 

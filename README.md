@@ -401,7 +401,7 @@ Masking removes probe candidates that would hybridize non-specifically.
 |--------|------|----------|
 | Auto-detect | *(none)* | FASTA already has `N`s at repeats |
 | Manual file | `--repeatmask-file PATH` | Pre-masked sequence file |
-| Automatic | `--repeatmask` | Runs RepeatMasker locally (see [docs/REPEATMASKER.md](docs/REPEATMASKER.md)) |
+| Automatic | `--repeatmask` | Runs RepeatMasker locally (see [docs/references/repeatmasker.md](docs/references/repeatmasker.md)) |
 
 ### Pseudogene Masking (P Mask) — `--pseudogene-mask`
 
@@ -533,6 +533,7 @@ smFISHProbeDesign/
 │   ├── isoform_explorer/     #   Isoform Explorer data (Ensembl v113, Parquet)
 │   └── pseudogeneDBs/        #   Pseudogene FASTA files (indices built from these)
 ├── docs/                     # Documentation (see Further Reading)
+├── scripts/                  # Data-build scripts (Isoform Explorer Parquet)
 ├── tests/                    # pytest suite (HCR unit, smFISH regression, run header, IDT plate)
 │   └── regression/           #   Regression inputs + reference outputs
 ├── legacy/                   # Archived upstream MATLAB / Python 2 code (not used)
@@ -550,13 +551,12 @@ smFISHProbeDesign/
 
 | Document | Description |
 |----------|-------------|
-| [docs/probe_design_principles.md](docs/probe_design_principles.md) | Thermodynamic model, masking algorithm, DP optimization |
-| [docs/summary.md](docs/summary.md) | Development notes, Bowtie 1/2 index compatibility |
-| [docs/BOWTIE.md](docs/BOWTIE.md) | Bowtie installation and index setup |
-| [docs/REPEATMASKER.md](docs/REPEATMASKER.md) | RepeatMasker installation (~56 GB database) |
-| [docs/MIXED_LENGTH_PLAN.md](docs/MIXED_LENGTH_PLAN.md) | Mixed-length probe design plan and analysis |
-| [docs/hcr_designer_plan.md](docs/hcr_designer_plan.md) | HCR split-initiator designer plan |
-| [docs/nucleotide_repeat_plan.md](docs/nucleotide_repeat_plan.md) | Low-complexity (L-mask) filter plan |
-| [docs/isoform_explorer/](docs/isoform_explorer/) | Isoform Explorer plan and data-build scripts |
+| [docs/README.md](docs/README.md) | Index of all docs and where new ones go |
+| [docs/references/algorithm.md](docs/references/algorithm.md) | Thermodynamic model, masking algorithm, DP optimization, HCR |
+| [docs/references/bowtie.md](docs/references/bowtie.md) | Bowtie installation and index setup |
+| [docs/references/repeatmasker.md](docs/references/repeatmasker.md) | RepeatMasker installation (~56 GB database) |
+| [docs/references/vm-deployment.md](docs/references/vm-deployment.md) | Glasgow VM deployment record |
+| [docs/issues/](docs/issues/) | Known issues and open decisions |
+| [docs/history/](docs/history/) | Design plans for shipped features, and early dev notes |
 
-The `*_plan.md` files are design plans for features that have already shipped. They're kept for background, so where they disagree with the code, the code wins.
+Files in `docs/history/` are kept for background, so where they disagree with the code, the code wins.

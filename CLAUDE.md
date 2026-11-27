@@ -29,7 +29,8 @@ streamlit_app/              Web app (app.py = top nav only; pages/ = one file pe
 tests/                      pytest suite; regression/ = reference inputs + outputs (command.txt = original MATLAB call)
 data/isoform_explorer/      Isoform Explorer data (Ensembl v113 Parquet; Hsap, Mmus, Dmel)
 data/pseudogeneDBs/         Pseudogene FASTAs that setup_all.sh builds indices from
-docs/                       Reference docs + implemented design plans
+docs/                       references/, issues/, plans/, history/ (see docs/README.md)
+scripts/isoform_explorer/   Data-build scripts for the Isoform Explorer Parquet files
 bowtie_indexes/             Bowtie indices (gitignored; built/downloaded by setup_all.sh)
 legacy/                     Archived upstream MATLAB / Python 2 code — ignore
 ```
@@ -97,7 +98,7 @@ Each pair is two 25-nt halves with a 2-nt gap; the 52-nt block is the DP unit. T
 | drosophila | `drosophilaPseudo` | `drosophila` |
 
   The CLI and app also accept `elegans` (`celegansPseudo` / `celegans`) and `rat` (`ratPseudo` / `rat`). Masking for those needs indices you build yourself.
-- RepeatMasker: bioconda; mammals need Dfam partition 7 (~56 GB). See `docs/REPEATMASKER.md`.
+- RepeatMasker: bioconda; mammals need Dfam partition 7 (~56 GB). See `docs/references/repeatmasker.md`.
 
 ## Outputs
 
@@ -143,10 +144,11 @@ python -m pytest tests/
 
 ## Docs
 
-- `docs/probe_design_principles.md`: algorithm reference.
-- `docs/BOWTIE.md`, `docs/REPEATMASKER.md`: installation.
-- `docs/summary.md`: dev notes.
-- The other `docs/` files are design plans for features that have already shipped. They are history, not spec.
+`docs/README.md` indexes everything. In short:
+- `docs/references/`: current behaviour and setup (`algorithm.md`, `bowtie.md`, `repeatmasker.md`, `vm-deployment.md`). Keep these in step with the code.
+- `docs/issues/`: known issues and open decisions.
+- `docs/plans/`: proposals not yet built (`backlog.md` lists unbuilt ideas). Move a plan to `history/` when it ships.
+- `docs/history/`: shipped plans and old dev notes. History, not spec.
 
 ## Adding features
 

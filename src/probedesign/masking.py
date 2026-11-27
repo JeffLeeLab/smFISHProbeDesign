@@ -691,7 +691,7 @@ def run_repeatmasker(
             if "partition" in result.stderr.lower() and "absent" in result.stderr.lower():
                 raise RuntimeError(
                     f"RepeatMasker database partition for species '{species}' is not installed.\n"
-                    "Please download the required Dfam partition. See REPEATMASKER.md for instructions."
+                    "Please download the required Dfam partition. See docs/references/repeatmasker.md for instructions."
                 )
             raise RuntimeError(
                 f"RepeatMasker failed with exit code {result.returncode}:\n"
