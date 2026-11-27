@@ -32,7 +32,7 @@ data/pseudogeneDBs/         Pseudogene FASTAs that setup_all.sh builds indices f
 docs/                       references/, issues/, plans/, history/ (see docs/README.md)
 scripts/isoform_explorer/   Data-build scripts for the Isoform Explorer Parquet files
 bowtie_indexes/             Bowtie indices (gitignored; built/downloaded by setup_all.sh)
-legacy/                     Archived upstream MATLAB / Python 2 code — ignore
+legacy/                     Archived upstream MATLAB / Python 2 / R code — ignore
 ```
 
 ## Python package (`src/probedesign/`)

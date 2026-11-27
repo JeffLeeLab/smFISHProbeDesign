@@ -13,7 +13,9 @@ When a plan ships, move it from `plans/` to `history/` and give it a status line
 
 | File | Contents |
 |-|-|
+| **Spec** | |
 | [algorithm.md](references/algorithm.md) | smFISH and HCR pipelines: thermodynamics, masks, DP, outputs |
+| **Setup & operations** | |
 | [bowtie.md](references/bowtie.md) | Bowtie 1 install, index layout, troubleshooting |
 | [repeatmasker.md](references/repeatmasker.md) | RepeatMasker and Dfam partition install |
 | [vm-deployment.md](references/vm-deployment.md) | Glasgow VM deployment record (systemd, nginx, updates) |
@@ -29,11 +31,11 @@ When a plan ships, move it from `plans/` to `history/` and give it a status line
 
 | File | Contents |
 |-|-|
-| [backlog.md](plans/backlog.md) | Unbuilt ideas from the shipped plans (secondary structure, HCR extensions, Isoform → designer hand-off) |
+| [backlog.md](plans/backlog.md) | Unbuilt ideas: probe structure and dimers, per-length ΔG, HCR extensions, app items |
 
 ## history/
 
-| File | Shipped |
+| File | Contents |
 |-|-|
 | [mixed-length.md](history/mixed-length.md) | Mixed-length smFISH probes (`-l 18-22`) |
 | [low-complexity-l-mask.md](history/low-complexity-l-mask.md) | L mask (homopolymer / dinucleotide) |

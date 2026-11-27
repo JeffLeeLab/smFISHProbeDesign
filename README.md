@@ -483,7 +483,7 @@ Each block shows:
 | `<name>_HCR_oligos.txt` | TSV with header: `pair, half (P1/P2), start, GC%, Tm, Gibbs, strict (yes/no), full_oligo, name`. `full_oligo` includes the half-initiator and spacer. Names are `<name>_HCR<amp>_NN` (odd = P1, even = P2) |
 | `<name>_HCR_seq.txt` | `#` run header (as for `_seq.txt`), then the sequence map with mask lines and pair annotations |
 | `<name>_HCR_hits.txt` | Per-pair, per-half bowtie hit counts with strict/lenient annotation |
-| `<name>_HCR_bowtie_*_raw.txt` | Raw bowtie output (only with `--save-bowtie-raw`; CLI only) |
+| `<name>_HCR_bowtie_*_raw.txt` | Raw bowtie output (`--save-bowtie-raw`, or "Save raw bowtie output" in the app) |
 
 ### IDT plate order (`IDT_plate-ordering_<YYYYMMDD>_<genes>.xlsx`)
 
@@ -536,7 +536,7 @@ smFISHProbeDesign/
 ├── scripts/                  # Data-build scripts (Isoform Explorer Parquet)
 ├── tests/                    # pytest suite (HCR unit, smFISH regression, run header, IDT plate)
 │   └── regression/           #   Regression inputs + reference outputs
-├── legacy/                   # Archived upstream MATLAB / Python 2 code (not used)
+├── legacy/                   # Archived upstream MATLAB / Python 2 / R code (not used)
 ├── bowtie_indexes/           # Genome/pseudogene indices (gitignored)
 ├── setup_all.sh              # Automated setup script
 ├── environment.yml           # Conda environment specification
@@ -557,6 +557,7 @@ smFISHProbeDesign/
 | [docs/references/repeatmasker.md](docs/references/repeatmasker.md) | RepeatMasker installation (~56 GB database) |
 | [docs/references/vm-deployment.md](docs/references/vm-deployment.md) | Glasgow VM deployment record |
 | [docs/issues/](docs/issues/) | Known issues and open decisions |
+| [docs/plans/backlog.md](docs/plans/backlog.md) | Ideas not yet built |
 | [docs/history/](docs/history/) | Design plans for shipped features, and early dev notes |
 
 Files in `docs/history/` are kept for background, so where they disagree with the code, the code wins.

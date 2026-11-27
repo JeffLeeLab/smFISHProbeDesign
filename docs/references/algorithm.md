@@ -95,8 +95,10 @@ There is no explicit padding or special handling at sequence ends — the slidin
 When the input FASTA contains multiple entries (e.g., separate exons), they are concatenated with `>` characters marking junctions:
 
 ```
-exon1_seq > exon2_seq > exon3_seq
+>exon1_seq>exon2_seq>exon3_seq
 ```
+
+A `>` also marks the start of the sequence (`fasta.py`).
 
 The `>` character is treated as an invalid character. Any oligo window that contains `>` receives `badness = inf`, preventing probes from spanning exon junctions.
 
@@ -557,7 +559,7 @@ With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-positi
 |-----------|---------|-------------|-------------|---------------|
 | Number of probes | 48 | `-n`, `--probes` | Target number of probes to design | `cli.py`, `core.py` |
 | Oligo length | 20 bp | `-l`, `--oligo-length` | Single length (e.g. `20`) or range for mixed-length mode (e.g. `18-22`, bounds 10–60) | `cli.py`, `core.py` |
-| Spacer length | 3 bp | `-s`, `--spacer-length` | Minimum gap between probe starts (added to oligo length) | `cli.py`, `core.py` |
+| Spacer length | 3 bp | `-s`, `--spacer-length` | Minimum gap between adjacent probes; consecutive starts are at least oligo length + spacer apart | `cli.py`, `core.py` |
 | Target ΔG | -23.0 kcal/mol | `-g`, `--target-gibbs` | Optimal Gibbs free energy for probe binding | `cli.py`, `core.py` |
 | Allowable ΔG range | -26, -20 kcal/mol | `--allowable-gibbs "min,max"` | Probes outside this range get `inf` badness | `cli.py`, `core.py` |
 | Output prefix | (input filename) | `-o`, `--output` | Base name for output files | `cli.py` |
@@ -576,7 +578,7 @@ With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-positi
 
 | Constant | Value | Purpose | Code Location |
 |----------|-------|---------|---------------|
-| Salt concentration | 0.33 M (= 2× SSC) | Tm and ΔG calculation | `thermodynamics.py` |
+| Salt concentration | 0.33 M (= 2× SSC) | Tm calculation (ΔG has no salt correction) | `thermodynamics.py` |
 | Primer concentration | 50 µM (50 × 10⁻⁶ M) | Tm calculation | `thermodynamics.py` |
 | Temperature | 37°C (310.15 K) | ΔG calculation | `thermodynamics.py` |
 | Gas constant R | 1.9872 cal/(mol·K) | Tm calculation | `thermodynamics.py` |
@@ -647,7 +649,7 @@ Thermodynamic constants (salt, primer concentration, temperature) match smFISH.
 ### Outputs (`hcr_output.py`)
 
 - `_HCR_oligos.txt`: `pair, half, start, GC%, Tm, Gibbs, strict, full_oligo, name`
-- `_HCR_seq.txt`: `#` run header (as for smFISH `_seq.txt`), then the sequence map with mask lines and pair annotations
+- `_HCR_seq.txt`: `#` run header (as for smFISH `_seq.txt`), then the sequence map with R/P/B mask lines (no F or L lines) and pair annotations
 - `_HCR_hits.txt`: per-half bowtie hit counts
 - `_HCR_bowtie_*_raw.txt`: only with `--save-bowtie-raw`
 

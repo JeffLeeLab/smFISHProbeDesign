@@ -89,7 +89,7 @@ PATH="$CONDA_PREFIX/bin:$PATH" \
 
 ### Automatic Repeat Masking
 
-Use the `--repeatmask` flag to automatically run RepeatMasker:
+Use the `--repeatmask` flag to automatically run RepeatMasker. It exists on `probedesign design` only; `hcrdesign` takes `--repeatmask-file` (the app's HCR page does offer "Auto (RepeatMasker)"). `--species` is passed to RepeatMasker's `-species` unchanged.
 
 ```bash
 # Human sequences (default)
@@ -185,7 +185,9 @@ mamba install -n probedesign -c conda-forge -c bioconda repeatmasker
 $CONDA_PREFIX/share/RepeatMasker/RepeatMasker -v
 ```
 
-`find_repeatmasker()` in `masking.py` first checks a hard-coded Homebrew-cask path (`/opt/homebrew/Caskroom/miniforge/base/share/RepeatMasker/RepeatMasker`), then `RepeatMasker` on `PATH`. With the environment active, the `PATH` lookup finds the conda install.
+`find_repeatmasker()` in `masking.py` checks, in order: a hard-coded Homebrew-cask path (`/opt/homebrew/Caskroom/miniforge/base/share/RepeatMasker/RepeatMasker`), `RepeatMasker` on `PATH`, `/usr/local/bin/RepeatMasker`, then `~/RepeatMasker/RepeatMasker`. With the environment active, the `PATH` lookup finds the conda install.
+
+RepeatMasker isn't in `environment.yml`, and `setup_all.sh` updates an existing env with `--prune`, which removes it. Reinstall it after re-running setup, or add it to `environment.yml`.
 
 ## Database Updates
 

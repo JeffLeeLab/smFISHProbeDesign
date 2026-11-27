@@ -1,4 +1,4 @@
-# Glasgow VM Server — Deployment Plan
+# Glasgow VM Server — Deployment
 
 > **Status**: Deployed (`3d8a62c`, 2026-02-20); moved from micromamba to **Miniforge** (`~/miniforge3`) on 2026-11-02 (see *History*). This is a record of the VM setup, so the live server may have drifted from it. Updates are manual (see *Updating the App*); `git -C ~/Github/smFISHProbeDesign log --oneline -1` on the VM shows the commit it is on.
 
@@ -739,7 +739,7 @@ If this happens, the 3.4 GB RAM + 3.9 GB swap may not be enough under heavy load
    free -h   # Should now show ~7.9 GB swap total
    ```
 
-2. **Limit concurrent users**: Only one genome masking job should run at a time. Streamlit's default behavior (one Python process per browser tab) makes this unlikely unless multiple users run genome masking simultaneously.
+2. **Limit concurrent users**: Only one genome masking job should run at a time. Streamlit runs one Python process and gives each browser session its own thread, so two users running genome masking at once share the same RAM.
 
 3. **Request more RAM from IT** if genome masking is a critical feature.
 
@@ -826,7 +826,7 @@ ls /tmp/rm_test/      # Should contain CDKN1A.fa.masked
 sudo systemctl restart probedesign
 ```
 
-RepeatMasker will now be detected automatically by the app's prerequisite check. The "Auto RepeatMasker" option will become available in the sidebar.
+RepeatMasker will now be detected by the app's prerequisite check. The "Auto (RepeatMasker)" option is always shown in the sidebar; without RepeatMasker it fails when the design runs, and with it, it works.
 
 ---
 
