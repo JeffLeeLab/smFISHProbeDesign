@@ -127,6 +127,7 @@ python -m pytest tests/
   - mixed length;
   - KRT19 and mouseMITF with pseudogene and genome masks. These skip if bowtie or the indices are missing.
 - `test_idt.py`: IDT plate gene labels, parsing, packing, sheet/file names, `.xlsx` round trip, `idtplate` CLI.
+- `test_masking.py`: bowtie n-mers skip `>` junction markers (toy index built in the test; skips without bowtie).
 - `test_sequence.py`: sequence cleaning (U → T, ambiguity → N) and its effect on designs.
 - `test_app_utils.py`: app helpers: pasted-FASTA validation, batch name de-duplication, HCR batch ZIP contents.
 - `test_provenance.py`: the `#` run header. It covers:

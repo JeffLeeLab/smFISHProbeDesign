@@ -189,6 +189,10 @@ def sequence_to_nmers(seq: str, mer_length: int) -> str:
     """Convert a sequence to FASTA-formatted n-mer substrings.
 
     Each n-mer is given a numeric ID corresponding to its start position.
+    N-mers containing a '>' junction marker are skipped, as in legacy
+    DesignServer ``to_substrings``. Bowtie would cut such a read at the '>'
+    and align the short prefix (down to 1 nt), giving spurious hits that
+    mask real sequence on both sides of the junction.
 
     Args:
         seq: Input sequence (lowercase)
@@ -200,6 +204,8 @@ def sequence_to_nmers(seq: str, mer_length: int) -> str:
     lines = []
     for i in range(len(seq) - mer_length + 1):
         nmer = seq[i:i + mer_length]
+        if ">" in nmer:
+            continue
         lines.append(f">{i}")
         lines.append(nmer)
     return "\n".join(lines)
