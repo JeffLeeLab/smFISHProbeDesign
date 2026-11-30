@@ -1,16 +1,20 @@
 # Genome mask: how bowtie hits are counted
 
-Status: **open — no code changed yet.** Decision needed (see [Options](#options)).
+Status: **resolved in version 0.2.5 (2026-11-30).** Option A (restore legacy) is the default, and an opt-in count-all mode implements Option C with customizable thresholds. The analysis below is kept as written; "current code" and "current" in it mean version 0.2.0, the version before the fix.
+
+**What shipped.** Default genome masking runs bowtie with `-k 1` and `column 7 + 1`, with fixed thresholds 4000 / 500 / 20, and reproduces all three MATLAB references (a genome-mask-on CDKN1A regression test, 32/32, now guards this). `--genome-count-all` counts hits (alignments) on both strands with `-k = threshold + 1` and default thresholds 8000 / 1000 / 40; `--genome-thresholds t12,t14,t16` sets custom values (0 to 100,000 each, count-all only). Both are available in the API, the `design` and `hcrdesign` CLI commands and the Streamlit smFISH and HCR pages, and the mode is recorded in the `# genome counting:` header line. See [algorithm.md](../references/algorithm.md) §6C and the [plan](../history/genome-mask-count-all.md).
 
 ## Summary
 
 The genome mask (B) masks an n-mer of the target when it occurs more than a threshold number of times in the genome: 12-mers > 4000, 14-mers > 500, 16-mers > 20.
 
 - **Legacy (MATLAB and Python 2)** counted only the copies on the genome assembly's **+ strand**. It ran bowtie with `-k 1` and used the default-output column 7 plus 1 as the count.
-- **The current package** runs bowtie with `-k 5000/1000/100`. It still uses column 7 plus 1, but takes it from the *last* reported line, which in practice counts the copies on the **− strand**. This was an unintended change made during the port: commit `b5272dc` by Arjun Raj, co-authored with Claude Opus 4.5, on 2026-01-20 (see [Why the port changed `-k`](#why-the-port-changed--k)).
+- **The package as of 0.2.0** ran bowtie with `-k 5000/1000/100`. It still used column 7 plus 1, but took it from the *last* reported line, which usually counts the copies on the **− strand** (the `+` count when `+` hits alone fill `-k`, e.g. poly-A 12-mers). This was an unintended change made during the port: commit `b5272dc` by Arjun Raj, co-authored with Claude Opus 4.5, on 2026-01-20 (see [Why the port changed `-k`](#why-the-port-changed--k)).
 - **Neither** version counts all copies. Repeats sit about equally on both strands, so the true count is about twice the legacy count (median ratio 2.00).
 
-The current code therefore matches neither legacy nor the true count. On CDKN1A it shares only 27 of 32 probes with the MATLAB reference. Restoring the legacy count reproduces all three MATLAB references exactly.
+Version 0.2.0 therefore matched neither legacy nor the true count. On CDKN1A it shares only 27 of 32 probes with the MATLAB reference. Restoring the legacy count reproduces all three MATLAB references exactly.
+
+The count-all mode added in 0.2.5 counts alignments, not loci. A self-reverse-complementary n-mer (a palindrome) aligns on both strands at the same locus, so it counts twice per locus. Its `+` and `−` counts are equal, so with doubled thresholds (`2N > 2T`) the decision is the same as legacy (`N > T`).
 
 ## Background
 
@@ -29,7 +33,7 @@ In practice, column 7 plus 1 gives the number of copies **on the strand of the r
 | Setting | Lines per n-mer | Column 7 + 1 of the line used |
 |-|-|-|
 | `-k 1` (legacy) | 1, usually the `+` hit | copies on `+` (or on `−` if there are none on `+`) |
-| `-k 100` etc. (current, last line kept) | all hits, `+` then `−` | copies on `−` (or on `+` if there are none on `−`) |
+| `-k 100` etc. (0.2.0, last line kept) | all hits, `+` then `−` | usually copies on `−`; copies on `+` if there are no `−` hits, or if `+` hits alone fill `-k` |
 | Number of lines with `-k N` | all hits, up to N | all copies, both strands (exact up to N) |
 
 Checked against every n-mer of the three reference genes, excluding n-mers whose count hit the `-k` cap:

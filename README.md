@@ -142,7 +142,7 @@ pip install "git+https://github.com/JeffLeeLab/TransQuant-probe-weight.git@v0.2.
 python -m pytest tests/      # HCR unit, smFISH regression, run-header and IDT plate tests
 ```
 
-`tests/test_smfish_regression.py` reproduces the reference designs in `tests/regression/` (CDKN1A, KRT19, mouseMITF). The KRT19 and mouseMITF tests need bowtie and the human/mouse indices, and are skipped without them. `setup_all.sh` also checks CDKN1A and KRT19 against the same references. `tests/test_provenance.py` covers the `#` run header in `_seq.txt` / `_HCR_seq.txt`, including that its command reproduces the design.
+`tests/test_smfish_regression.py` reproduces the reference designs in `tests/regression/` (CDKN1A, KRT19, mouseMITF). The KRT19 and mouseMITF tests, the genome-mask-on CDKN1A test and the count-all tests need bowtie and the human/mouse indices, and are skipped without them. `setup_all.sh` also checks CDKN1A and KRT19 against the same references. `tests/test_provenance.py` covers the `#` run header in `_seq.txt` / `_HCR_seq.txt`, including that its command reproduces the design.
 
 ---
 
@@ -187,6 +187,7 @@ streamlit run streamlit_app/app.py
 | Homopolymer / Dinucleotide repeats | 5 / 3 | Low-complexity (L-mask) thresholds, 3–10 |
 | Pseudogene mask | on | Filter probes matching pseudogenes |
 | Genome mask | on | Filter repetitive genome regions |
+| Advanced genome mask options | off | Collapsed. **Count hits on both strands** switches to count-all mode with editable 12/14/16-mer thresholds (see [Genome Masking](#genome-masking-b-mask--genome-mask)) |
 | Bowtie index directory | `<repo>/bowtie_indexes` | Shown when a bowtie mask is on |
 | Save raw bowtie output | off | Add raw alignment files to the downloads |
 | RepeatMasker | None | None, Auto (requires extra setup), or provide a masked FASTA |
@@ -209,6 +210,7 @@ The **HCR** tab designs HCR v3 split-initiator probe pairs. Each pair is two 25-
 | Asymmetric ΔG leniency | off | Let one half go down to the **Lenient ΔG floor** (−42) |
 | Homopolymer / Dinucleotide repeats | 5 / 3 | Low-complexity (L-mask) thresholds |
 | Pseudogene / Genome mask | on / on | Bowtie off-target filters |
+| Advanced genome mask options | off | Collapsed. **Count hits on both strands** switches to count-all mode with editable 12/14/16-mer thresholds |
 | Asymmetric bowtie | off | Only require one half to be free of off-target hits |
 | Resolve WW spacer | blank | Replace `WW` with explicit bases (e.g. `AA`) for B7+ |
 
@@ -279,6 +281,14 @@ Options:
                                   Mask regions that align to pseudogenes  [default: off]
   --genome-mask / --no-genome-mask
                                   Mask repetitive genomic regions  [default: off]
+  --genome-count-all              [Advanced] Count genome mask hits (alignments) on
+                                  both strands instead of legacy + strand counting
+                                  (-k 1). Slower; default thresholds: 8000,1000,40.
+                                  Requires --genome-mask.
+  --genome-thresholds TEXT        [Advanced] Custom 12,14,16-mer hit thresholds for
+                                  genome masking as t12,t14,t16 (0-100000 each;
+                                  default in count-all mode: 8000,1000,40).
+                                  Requires --genome-count-all.
   --index-dir DIRECTORY           Directory containing bowtie indexes
                                   [default: <repo>/bowtie_indexes]
   --repeatmask-file PATH          FASTA file with N's marking repeat regions (manual masking)
@@ -314,6 +324,10 @@ Options:
                                   Species for masking databases  [default: human]
   --pseudogene-mask / --no-pseudogene-mask   [default: off]
   --genome-mask / --no-genome-mask           [default: off]
+  --genome-count-all              [Advanced] Count genome hits on both strands
+                                  (needs --genome-mask; default 8000,1000,40)
+  --genome-thresholds TEXT        [Advanced] t12,t14,t16 (0-100000 each; needs
+                                  --genome-count-all)
   --index-dir DIRECTORY           [default: <repo>/bowtie_indexes]
   --repeatmask-file PATH          FASTA file with N's marking repeat regions
   --hp-threshold INTEGER          Homopolymer threshold  [default: 5; range: 3-10]
@@ -409,7 +423,21 @@ Masking removes probe candidates that would hybridize non-specifically.
 
 ### Genome Masking (B Mask) — `--genome-mask`
 
-Three bowtie searches (12/14/16-mers) against the whole genome with tiered hit-count thresholds.
+Three bowtie searches (12/14/16-mers) against the whole genome with tiered hit-count thresholds. Every n-mer start in the target is counted; a position is masked when any tier's hit count exceeds its threshold.
+
+| Mode | Flag | Bowtie `-k` | Counts | Thresholds (12 / 14 / 16-mer) |
+|------|------|-------------|--------|-------------------------------|
+| Legacy (default) | *(none)* | 1 | Copies on the genome assembly's `+` strand (or `-` when there is no `+` hit); matches the MATLAB references | 4000 / 500 / 20, fixed |
+| Count-all | `--genome-count-all` | threshold + 1 | Hits (alignments) on both strands | 8000 / 1000 / 40, or `--genome-thresholds t12,t14,t16` (0–100,000 each) |
+
+Legacy is the default so designs reproduce the MATLAB references. Count-all is strand-independent but slower, especially for 12-mers, and its designs can differ from the references. A self-reverse-complementary n-mer aligns on both strands at the same locus, so it counts twice per locus. `--genome-count-all` needs `--genome-mask`, and `--genome-thresholds` needs `--genome-count-all`; bad combinations are rejected immediately.
+
+```bash
+probedesign design input.fa --genome-mask --genome-count-all --species human
+probedesign design input.fa --genome-mask --genome-count-all --genome-thresholds 8000,1000,30
+```
+
+In the app, tick **Count hits on both strands** under **Advanced genome mask options** (smFISH and HCR pages). The mode is recorded in the `# genome counting:` line of the `_seq.txt` / `_HCR_seq.txt` header, and the command there carries the flags. Version 0.2.0 counted from the last reported alignment, usually the `-` strand, so genome-masked designs from 0.2.0 can differ from legacy mode.
 
 ### Low-Complexity Filtering (L Mask) — always active
 
@@ -473,8 +501,8 @@ Each block shows:
 | File | Content |
 |------|---------|
 | `<name>_bowtie_pseudogene.txt` | Per-position 16-mer hit counts from pseudogene search |
-| `<name>_bowtie_genome.txt` | Per-position hit counts from genome search (12/14/16-mers) |
-| `<name>_bowtie_*_raw.txt` | Raw bowtie alignment output (only with `--save-bowtie-raw`) |
+| `<name>_bowtie_genome.txt` | Per-position hit counts from genome search (12/14/16-mers). Legacy runs report uncapped `+` strand counts; count-all runs report both-strand counts capped at `threshold + 1` per tier. The mode is in the `_seq.txt` header |
+| `<name>_bowtie_*_raw.txt` | Raw bowtie alignment output (only with `--save-bowtie-raw`; genome sections are headed e.g. `=== 12-mer alignment (mode=legacy, k=1, threshold=4000) ===`). Count-all raw output can be large and is held in memory |
 
 ### HCR outputs (`hcrdesign` / HCR tab)
 
@@ -482,7 +510,7 @@ Each block shows:
 |------|---------|
 | `<name>_HCR_oligos.txt` | TSV with header: `pair, half (P1/P2), start, GC%, Tm, Gibbs, strict (yes/no), full_oligo, name`. `full_oligo` includes the half-initiator and spacer. Names are `<name>_HCR<amp>_NN` (odd = P1, even = P2) |
 | `<name>_HCR_seq.txt` | `#` run header (as for `_seq.txt`), then the sequence map with mask lines and pair annotations |
-| `<name>_HCR_hits.txt` | Per-pair, per-half bowtie hit counts with strict/lenient annotation |
+| `<name>_HCR_hits.txt` | Per-pair, per-half bowtie hit counts with strict/lenient annotation. The `Genome hits:` line names the counting mode (`legacy + strand counts` or `both strands, per-start caps ...`) |
 | `<name>_HCR_bowtie_*_raw.txt` | Raw bowtie output (`--save-bowtie-raw`, or "Save raw bowtie output" in the app) |
 
 ### IDT plate order (`IDT_plate-ordering_<YYYYMMDD>_<genes>.xlsx`)

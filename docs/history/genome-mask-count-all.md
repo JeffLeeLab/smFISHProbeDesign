@@ -1,6 +1,11 @@
 # Plan: Genome Mask Bowtie `-k` Restore & Advanced Count-All Mode
 
-Status: **planned — not yet implemented.**
+> **Status**: Implemented in version 0.2.5 (2026-11-30, branch `genome-mask-count-all`). Where this plan disagrees with the code, the code wins. Known differences:
+> - The progress-line text comes from a small helper, `genome_mask_label()` in `masking.py`, which the plan does not name.
+> - In `known-issues.md`, issue 1 was removed from the table and given a "Fixed" note (the pattern used for issue 2), not marked resolved in place.
+> - Browser check of §3.5: the expander stays open and thresholds survive a `Genome mask` toggle, as planned. Two things the plan does not say: with **both** bowtie masks unticked the expander collapses (the index-directory field above it disappears), though the count-all tick and thresholds are kept; and switching to another page and back resets count-all to off.
+> - The current description of the behaviour is in [algorithm.md](../references/algorithm.md) §6C.
+
 Issue reference: [genome-mask-hit-counting.md](../issues/genome-mask-hit-counting.md) (Issue #1 in [known-issues.md](../issues/known-issues.md)).
 
 ## 1. Context and Goals

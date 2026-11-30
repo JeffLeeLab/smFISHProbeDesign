@@ -1,12 +1,11 @@
 # Known issues (not fixed)
 
-From the code review of 2026-11-26 (Codex gpt-6.2-astra, cross-checked by hand and by Gemini 4 Carbon). The review also produced fixes for HCR `N` gaps, sequence cleaning (IUPAC → N, U → T), batch name collisions, IDT parsing and plate splits, HCR raw bowtie downloads, and Isoform Explorer search. Issue 2 (n-mers containing a `>` junction marker sent to bowtie) was fixed on 2026-11-27; see the note below the table. This file lists the reported issues that were **left as they are**, with their origin and a suggested fix if one is wanted later.
+From the code review of 2026-11-26 (Codex gpt-6.2-astra, cross-checked by hand and by Gemini 4 Carbon). The review also produced fixes for HCR `N` gaps, sequence cleaning (IUPAC → N, U → T), batch name collisions, IDT parsing and plate splits, HCR raw bowtie downloads, and Isoform Explorer search. Issue 2 (n-mers containing a `>` junction marker sent to bowtie) was fixed on 2026-11-27 and issue 1 (genome mask hit counting) in version 0.2.5 on 2026-11-30; see the notes below the table. This file lists the reported issues that were **left as they are**, with their origin and a suggested fix if one is wanted later.
 
 "Origin" says whether the behaviour came from the legacy code (`legacy/probedesign/*.m`, `legacy/DesignServer/*.py`) or was introduced in the Python package.
 
 | # | Issue | Origin | Severity | Status |
 |-|-|-|-|-|
-| 1 | Genome mask counts hits on one strand only | Port change of inherited behaviour | High | Decision pending; see [genome-mask-hit-counting.md](genome-mask-hit-counting.md) |
 | 5 | Repeat-mask file: reused across a batch; length not checked | App: introduced; length check: inherited | Medium | Not fixed |
 | 7 | Isoform Explorer caption says "shared by all isoforms" | By design | — | Wording only |
 | 8 | A FASTA junction marker counts as one base of spacing | Inherited | Low | Not fixed |
@@ -20,9 +19,7 @@ Issues 17 and 18 were noticed while the fixes were being made, not in the review
 
 **Fixed: issue 2, junction-spanning n-mers sent to bowtie.** The joined sequence starts with `>` and has a `>` between FASTA entries. `sequence_to_nmers()` (`masking.py`) used to send every n-mer to bowtie, including those containing `>`. Bowtie cuts a read at the `>` (an n-mer that starts with `>` is read as a header and dropped). So n-mers just before a junction became reads of 1–14 nt, which align almost anywhere and masked roughly the last 15 nt of one entry and the first 13 nt of the next. This affected only multi-entry FASTAs with masking on, and it could only over-mask. The original report blamed the n-mer that starts with `>`, but that one is harmless. It was introduced when masking was added to the Python port (`b5272dc`); legacy `DesignServer/fasta.py` `to_substrings` skipped any n-mer containing `>`. `sequence_to_nmers()` now skips them too (`tests/test_masking.py`). N's need no such handling: bowtie keeps an N and counts it as a mismatch, so with `-v 0` an N-containing n-mer never aligns, and no probe can contain an N anyway.
 
-## 1. Genome mask counts hits on one strand only
-
-See [genome-mask-hit-counting.md](genome-mask-hit-counting.md). In short, legacy counted + strand copies and the current code counts − strand copies; neither counts all copies. The current code no longer reproduces the genome-mask-on CDKN1A MATLAB reference (27/32 probes).
+**Fixed: issue 1, genome mask counted hits on one strand only.** Version 0.2.0 ran bowtie with `-k 5000/1000/100` and took column 7 plus 1 from the last reported line, which usually counts the `−` strand copies (the `+` count when `+` hits alone fill `-k`); legacy `-k 1` counted the assembly's `+` strand. Neither counted both strands, and 0.2.0 no longer reproduced the genome-mask-on CDKN1A MATLAB reference (27/32 probes). Fixed in version 0.2.5 (2026-11-30): the default restores legacy (`-k 1`, fixed thresholds 4000/500/20, reproduces all three references), and `--genome-count-all` / `--genome-thresholds` add an opt-in mode that counts hits on both strands (default thresholds 8000/1000/40). Full analysis in [genome-mask-hit-counting.md](genome-mask-hit-counting.md).
 
 ## 5. Repeat-mask file reused across a batch; length not checked
 

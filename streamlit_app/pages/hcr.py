@@ -43,6 +43,7 @@ from probedesign.hcr_output import (
 )
 from probedesign.hcr import VALID_AMPLIFIERS
 from probedesign import __version__
+from probedesign.masking import MAX_GENOME_THRESHOLD
 from probedesign.provenance import PASTED_INPUT_NAME
 
 
@@ -175,6 +176,7 @@ with st.sidebar:
         "Genome mask", value=True, key="hcr_genome_mask",
         help="Masking against the whole genome"
     )
+    genome_status_slot = st.empty()  # always present, so widgets below never shift
 
     asymmetric_bowtie = False
     if pseudogene_mask_on or genome_mask_on:
@@ -213,6 +215,60 @@ with st.sidebar:
                 type=["fa", "fasta", "txt"],
                 key="hcr_repeatmask_file_upload",
             )
+
+    # Advanced genome mask options. Static label and always-rendered widgets keep
+    # the expander open and the custom thresholds alive across reruns.
+    with st.expander("Advanced genome mask options", expanded=False):
+        if not genome_mask_on:
+            st.caption("Enable Genome mask above to configure.")
+        genome_count_all_checked = st.checkbox(
+            "Count hits on both strands",
+            value=False,
+            disabled=not genome_mask_on,
+            key="hcr_genome_count_all",
+            help=(
+                "Default (off): legacy mode (-k 1), counts assembly '+' strand copies "
+                "with fixed thresholds (12-mer > 4000, 14-mer > 500, 16-mer > 20) "
+                "to match historical MATLAB designs. "
+                "On: counts hits on both strands (strand-independent, slower) "
+                "with customizable thresholds."
+            ),
+        )
+        # Rendered whenever the box is ticked (disabled while Genome mask is off),
+        # so custom values survive unticking and re-ticking Genome mask
+        t12 = t14 = t16 = None
+        if genome_count_all_checked:
+            st.caption(
+                "Experimental: counts both strands (slower, especially 12-mers) "
+                "and diverges from historical MATLAB references. "
+                "Default cutoffs (8000 / 1000 / 40) are 2× legacy."
+            )
+            t12 = st.number_input(
+                "12-mer max hits", min_value=0, max_value=MAX_GENOME_THRESHOLD,
+                value=8000, step=100, key="hcr_genome_thr_12",
+                disabled=not genome_mask_on,
+                help="Mask 12-mers with strictly more than this many hits across both strands.",
+            )
+            t14 = st.number_input(
+                "14-mer max hits", min_value=0, max_value=MAX_GENOME_THRESHOLD,
+                value=1000, step=50, key="hcr_genome_thr_14",
+                disabled=not genome_mask_on,
+                help="Mask 14-mers with strictly more than this many hits across both strands.",
+            )
+            t16 = st.number_input(
+                "16-mer max hits", min_value=0, max_value=MAX_GENOME_THRESHOLD,
+                value=40, step=5, key="hcr_genome_thr_16",
+                disabled=not genome_mask_on,
+                help="Mask 16-mers with strictly more than this many hits across both strands.",
+            )
+
+    # Effective values passed to the backend: (False, None) whenever Genome mask is off
+    genome_count_all = bool(genome_mask_on and genome_count_all_checked)
+    genome_thresholds = (int(t12), int(t14), int(t16)) if genome_count_all else None
+    if genome_count_all:
+        genome_status_slot.caption(
+            f"Count-all active (both strands, > {t12}/{t14}/{t16})"
+        )
 
     # Spacer resolution (advanced)
     with st.expander("Spacer options", expanded=False):
@@ -493,6 +549,8 @@ if mode == "Single sequence":
                 species=species,
                 pseudogene_mask=pseudogene_mask_on,
                 genome_mask=genome_mask_on,
+                genome_count_all=genome_count_all,
+                genome_thresholds=genome_thresholds,
                 index_dir=index_dir,
                 repeatmask_file=rm_file,
                 input_name=input_name,
@@ -601,6 +659,8 @@ else:
             "species": species,
             "pseudogene_mask": pseudogene_mask_on,
             "genome_mask": genome_mask_on,
+            "genome_count_all": genome_count_all,
+            "genome_thresholds": genome_thresholds,
             "index_dir": index_dir,
             "repeatmask_mode": rm_mode_key,
             "repeatmask_file": rm_file,

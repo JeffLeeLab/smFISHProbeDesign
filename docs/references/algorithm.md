@@ -344,17 +344,19 @@ Identifies regions that align to known pseudogene sequences, which could cause c
 
 Identifies regions that align to many locations in the genome (repetitive sequences that would cause non-specific hybridization).
 
-**CLI flag:** `--genome-mask` (requires `--index-dir` or default `bowtie_indexes/`)
+**CLI flags:** `--genome-mask` (requires `--index-dir` or default `bowtie_indexes/`); advanced: `--genome-count-all`, `--genome-thresholds t12,t14,t16`
 
 **Algorithm (triple-stringency):**
 
-The pipeline runs **three separate bowtie searches** at different k-mer lengths and reports back positions exceeding a hit-count threshold:
+The pipeline runs **three separate bowtie searches** at different k-mer lengths and reports back positions exceeding a hit-count threshold. The default is the legacy mode (`-k 1`), which reproduces the MATLAB references:
 
 | Pass | k-mer Length | Max Hits (`-k`) | Threshold | Rationale |
 |------|-------------|-----------------|-----------|-----------|
-| 1 | 12 bp | 5,000 | 4,000 | Catches highly repetitive short motifs |
-| 2 | 14 bp | 1,000 | 500 | Catches moderately repetitive regions |
-| 3 | 16 bp | 100 | 20 | Catches regions with moderate copy number |
+| 1 | 12 bp | 1 | 4,000 | Catches highly repetitive short motifs |
+| 2 | 14 bp | 1 | 500 | Catches moderately repetitive regions |
+| 3 | 16 bp | 1 | 20 | Catches regions with moderate copy number |
+
+In legacy mode the thresholds are fixed. The opt-in count-all mode (below) changes `-k` and the counting, and its thresholds are adjustable.
 
 Each pass:
 1. Generate all N-mers from the input sequence
@@ -362,10 +364,18 @@ Each pass:
    ```
    bowtie -f -v 0 -k <max_hits> --quiet <genome_index> -
    ```
-3. Take the hit count from bowtie's column 7 plus 1 on the **last** reported line for each n-mer
+3. Take the hit count for each n-mer. Legacy: bowtie's column 7 plus 1 on the reported line (with `-k 1`, one line per n-mer). Count-all: the number of reported lines
 4. Positions with a count above the threshold get masked (extended across the mer window)
 
-**The count is not the total number of genome copies.** Column 7 plus 1 counts copies on the strand of the line it comes from. Bowtie reports `+` hits before `−` hits, so keeping the last line counts **− strand copies only**, about half the true total. Legacy (MATLAB, `-k 1`) counted + strand copies only. Which count to use is an open decision: see [genome-mask-hit-counting.md](../issues/genome-mask-hit-counting.md).
+**Legacy counting (default).** With `-k 1` bowtie reports one alignment per n-mer and column 7 is the number of *other* alignments on that line's strand, so column 7 plus 1 counts copies on the genome assembly's `+` strand (or `−` when there is no `+` hit). That is the MATLAB behaviour. It is the assembly's `+` strand, not the strand of the input transcript, because bowtie always reports `+` reference alignments first. It is not the total over both strands.
+
+**Count-all mode (`--genome-count-all`).** Requires `--genome-mask`. Counts one per bowtie alignment line, i.e. **hits on both strands**, and runs bowtie with `-k = threshold + 1` per tier so that "hits > threshold" is exact while output per n-mer stays bounded. Default thresholds are `8000 / 1000 / 40` (2× legacy, so the masking stringency is comparable now that both strands are counted). `--genome-thresholds t12,t14,t16` sets custom values, each 0 to 100,000 (`MAX_GENOME_THRESHOLD`); it requires `--genome-count-all`, and legacy thresholds stay fixed at `4000 / 500 / 20`. A threshold of 0 masks any hit. Counting alignments, not loci, means a self-reverse-complementary n-mer aligns on both strands at the same locus and counts twice per locus; since its `+` and `−` counts are equal, the doubled threshold gives the same decision as legacy. Count-all is slower, especially for 12-mers, and its designs diverge from the MATLAB references (CDKN1A: 27 of 32 probes match, against 32 of 32 in legacy mode). The API and CLI reject thresholds without count-all, count-all without genome masking, and out-of-range or malformed thresholds (`ValueError` / `click.BadParameter`).
+
+**Version 0.2.0 behaviour.** Version 0.2.0 ran `-k 5000 / 1000 / 100` and took column 7 plus 1 from the **last** reported line. Bowtie reports `+` hits before `−` hits, so the last line is usually a `−` line and the count was usually the `−` strand copies only. When `+` hits alone fill `-k`, every reported line is `+` and the count is the `+` count (e.g. poly-A 12-mers). Version 0.2.5 restores legacy as the default. See [genome-mask-hit-counting.md](../issues/genome-mask-hit-counting.md).
+
+**Hit files and header.** `_bowtie_genome.txt` keeps its columns (`position`, `hits_12mer`, `hits_14mer`, `hits_16mer`) with no comment line. Legacy runs report uncapped `+` strand counts; count-all runs report both-strand counts capped at `threshold + 1` per tier. The mode is recorded in the `# genome counting:` line of the `_seq.txt` / `_HCR_seq.txt` header, written only when the genome mask was applied: `legacy (+ strand, 12/14/16-mer > 4000/500/20)` or `count-all (both strands, 12/14/16-mer > …)`. The `# command:` line carries `--genome-count-all` (and `--genome-thresholds` when not the defaults). In `_HCR_hits.txt` the `Genome hits:` total, a sum over n-mer starts and tiers, is labelled `(sum over n-mer starts; legacy + strand counts)` or `(sum over n-mer starts; both strands, per-start caps <t12+1>/<t14+1>/<t16+1>)`; each tier is capped separately, so the total can exceed any single cap. The raw files (`--save-bowtie-raw`) head each tier with its mode, `-k` and threshold, e.g. `=== 12-mer alignment (mode=legacy, k=1, threshold=4000) ===` or `=== 12-mer alignment (mode=all, k=8001, threshold=8000) ===`.
+
+**Resource note (count-all; measured on CDKN1A, 2.1 kb, human index, bowtie 1.3.1).** The 12-mer tier at `-k 8001` gives 1.5 M alignment lines, an 80 MB temp file. At the maximum `-k 100001`: 1.6 M lines, 84 MB, 5 s, 20 MB peak memory without raw output. With raw output kept at `-k 8001`, peak memory is 169 MB, so `--save-bowtie-raw` holds the raw text in memory. The threshold bound caps output per n-mer, not per run: the ceiling is `n-mers × (threshold + 1)` lines per tier, approached only by an input made entirely of extreme repeats. Bowtie's output goes to a temp file in the system temp directory; if that fills, bowtie exits non-zero and the mask is recorded as `FAILED`. There is no batching or byte budget.
 
 The three masks are combined with **OR logic**: if any pass masks a position, it is masked.
 
@@ -529,6 +539,7 @@ The header (`provenance.format_header()`) records how the file was made, so a de
 - input file name, length and number of FASTA entries;
 - the design parameters actually used;
 - each mask's status. For bowtie masks this includes the index name and a fingerprint, or `FAILED` with a reason;
+- the genome counting mode (`# genome counting:`), when the genome mask was applied;
 - the result: probes found, score, and how much of the sequence each mask covers.
 
 Files are named by basename or upload name only, never by a temp or server path.
@@ -545,7 +556,7 @@ The visual alignment is wrapped at 110 characters:
 | Next | L mask (always present): `L` = low-complexity rejected, sequence char = valid |
 | Below | Probe complementary sequences and labels: `Prb# N,Pos X,FE Y,GC Z` |
 
-With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-position hit counts. `--save-bowtie-raw` adds the raw alignments.
+With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-position hit counts (genome counts are capped at `threshold + 1` in count-all mode; see §6C). `--save-bowtie-raw` adds the raw alignments; genome sections are headed `=== 12-mer alignment (mode=legacy, k=1, threshold=4000) ===` (and similarly for 14/16-mer and `mode=all`).
 
 **Code reference:** `src/probedesign/output.py`
 
@@ -567,6 +578,8 @@ With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-positi
 | Species | human | `--species` | Species for masking databases (human/mouse/elegans/drosophila/rat) | `cli.py` |
 | Pseudogene mask | off | `--pseudogene-mask` | Enable pseudogene alignment masking | `cli.py` |
 | Genome mask | off | `--genome-mask` | Enable repetitive genome region masking | `cli.py` |
+| Genome count-all | off | `--genome-count-all` | Count genome hits on both strands (`-k = threshold + 1`) instead of legacy `+` strand counting (`-k 1`); requires `--genome-mask` | `cli.py`, `masking.py` |
+| Genome thresholds | 8000,1000,40 (count-all) | `--genome-thresholds t12,t14,t16` | 12/14/16-mer hit thresholds, each 0-100,000; requires `--genome-count-all`. Legacy mode is fixed at 4000,500,20 | `cli.py`, `masking.py` |
 | Index directory | `<repo>/bowtie_indexes/` | `--index-dir PATH` | Directory containing bowtie indexes | `cli.py`, `masking.py` (`DEFAULT_INDEX_DIR`) |
 | Raw bowtie output | off | `--save-bowtie-raw` | Also write raw alignment files | `cli.py`, `output.py` |
 | Repeat mask file | (none) | `--repeatmask-file PATH` | FASTA with N's marking repeat regions | `cli.py` |
@@ -589,12 +602,9 @@ With masking on, `_bowtie_pseudogene.txt` / `_bowtie_genome.txt` hold per-positi
 | Pseudogene hit threshold | 0 (any hit) | Minimum hits to trigger mask | `masking.py` |
 | Pseudogene min run length | 20 bp | Minimum masked run to keep | `masking.py` |
 | Pseudogene run tolerance | 2 bp | Gap allowance in run detection | `masking.py` |
-| Genome 12-mer max hits | 5,000 | Bowtie `-k` parameter | `masking.py` |
-| Genome 12-mer threshold | 4,000 | Hits above this → masked | `masking.py` |
-| Genome 14-mer max hits | 1,000 | Bowtie `-k` parameter | `masking.py` |
-| Genome 14-mer threshold | 500 | Hits above this → masked | `masking.py` |
-| Genome 16-mer max hits | 100 | Bowtie `-k` parameter | `masking.py` |
-| Genome 16-mer threshold | 20 | Hits above this → masked | `masking.py` |
+| Genome 12-mer threshold (legacy) | 4,000 | Hits above this → masked; legacy `-k` is 1 | `masking.py` |
+| Genome 14-mer threshold (legacy) | 500 | Hits above this → masked | `masking.py` |
+| Genome 16-mer threshold (legacy) | 20 | Hits above this → masked | `masking.py` |
 | Score rejection threshold | 1,000,000 | DP solutions above this are dropped | `core.py` |
 | Output line width | 110 chars | Sequence alignment wrapping | `output.py` |
 | Invalid character regex | `[xXmMhHpPbBnN>]` | Characters that cause `inf` badness | `sequence.py` |
@@ -641,7 +651,7 @@ This is the same running-average DP as Section 7, applied to 52-nt blocks. Conse
 | Asymmetric ΔG / lenient floor | off / −42.0 | `--asymmetric-gibbs`, `--lenient-gibbs-min` |
 | Asymmetric bowtie | off | `--asymmetric-bowtie` |
 | Pair spacing | 3 | `--pair-spacing` |
-| Masking, L-mask thresholds | as smFISH | `--species`, `--pseudogene-mask`, `--genome-mask`, `--repeatmask-file`, `--hp-threshold`, `--di-threshold` |
+| Masking, L-mask thresholds | as smFISH | `--species`, `--pseudogene-mask`, `--genome-mask`, `--genome-count-all`, `--genome-thresholds`, `--repeatmask-file`, `--hp-threshold`, `--di-threshold` |
 | WW spacer resolution | none (IUPAC) | `--resolve-spacer` |
 
 Thermodynamic constants (salt, primer concentration, temperature) match smFISH.
@@ -650,7 +660,7 @@ Thermodynamic constants (salt, primer concentration, temperature) match smFISH.
 
 - `_HCR_oligos.txt`: `pair, half, start, GC%, Tm, Gibbs, strict, full_oligo, name`
 - `_HCR_seq.txt`: `#` run header (as for smFISH `_seq.txt`), then the sequence map with R/P/B mask lines (no F or L lines) and pair annotations
-- `_HCR_hits.txt`: per-half bowtie hit counts
+- `_HCR_hits.txt`: per-half bowtie hit counts; the `Genome hits:` line names the counting mode (§6C)
 - `_HCR_bowtie_*_raw.txt`: only with `--save-bowtie-raw`
 
 **Tests:** `tests/test_hcr.py`. **Design background:** [hcr-designer.md](../history/hcr-designer.md).

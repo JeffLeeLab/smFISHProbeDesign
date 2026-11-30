@@ -2,10 +2,60 @@
 
 import click
 from pathlib import Path
+from typing import Optional, Tuple
 
 from . import __version__
 from .core import design_probes
 from .output import write_output_files, format_probes_table
+
+
+def _parse_genome_mask_options(
+    genome_mask: bool,
+    genome_count_all: bool,
+    genome_thresholds: Optional[str],
+) -> Optional[Tuple[int, int, int]]:
+    """Validate --genome-count-all / --genome-thresholds; return (t12, t14, t16) or None.
+
+    Raises click.BadParameter (exit code 2) for a bad combination or value.
+    None means "use the mode's default thresholds".
+    """
+    from .masking import MAX_GENOME_THRESHOLD
+
+    if genome_thresholds is not None and not genome_count_all:
+        raise click.BadParameter(
+            "--genome-thresholds requires --genome-count-all "
+            "(legacy mode uses fixed thresholds 4000,500,20).",
+            param_hint="--genome-thresholds",
+        )
+    if genome_count_all and not genome_mask:
+        raise click.BadParameter(
+            "--genome-count-all requires --genome-mask.",
+            param_hint="--genome-count-all",
+        )
+    if genome_thresholds is None:
+        return None
+    parts = [p.strip() for p in genome_thresholds.split(",")]
+    if len(parts) != 3:
+        raise click.BadParameter(
+            f"Invalid format for --genome-thresholds: {genome_thresholds}. "
+            "Expected three comma-separated integers: t12,t14,t16 (e.g., 8000,1000,40).",
+            param_hint="--genome-thresholds",
+        )
+    try:
+        vals = tuple(int(p) for p in parts)
+    except ValueError:
+        raise click.BadParameter(
+            f"Invalid integer in --genome-thresholds: {genome_thresholds}. "
+            "Expected three comma-separated integers: t12,t14,t16.",
+            param_hint="--genome-thresholds",
+        )
+    if any(v < 0 or v > MAX_GENOME_THRESHOLD for v in vals):
+        raise click.BadParameter(
+            f"Out-of-range threshold in --genome-thresholds: {genome_thresholds}. "
+            f"All thresholds must be between 0 and {MAX_GENOME_THRESHOLD}.",
+            param_hint="--genome-thresholds",
+        )
+    return vals
 
 
 @click.group()
@@ -75,6 +125,22 @@ def main():
     help='Mask repetitive genomic regions (default: off)'
 )
 @click.option(
+    '--genome-count-all',
+    is_flag=True,
+    default=False,
+    help='[Advanced] Count genome mask hits (alignments) on both strands instead of '
+         'legacy + strand counting (-k 1). Slower; default thresholds: 8000,1000,40. '
+         'Requires --genome-mask.'
+)
+@click.option(
+    '--genome-thresholds',
+    default=None,
+    type=str,
+    help='[Advanced] Custom 12,14,16-mer hit thresholds for genome masking as '
+         't12,t14,t16 (0-100000 each; default in count-all mode: 8000,1000,40). '
+         'Requires --genome-count-all.'
+)
+@click.option(
     '--index-dir',
     default=None,
     type=click.Path(exists=True, file_okay=False),
@@ -123,6 +189,8 @@ def design(
     species: str,
     pseudogene_mask: bool,
     genome_mask: bool,
+    genome_count_all: bool,
+    genome_thresholds: Optional[str],
     index_dir: str,
     repeatmask_file: str,
     repeatmask: bool,
@@ -144,6 +212,12 @@ def design(
 
         probedesign design input.fa --pseudogene-mask --species human
     """
+    # Validate the genome-mask options first, so a bad combination fails
+    # before anything slow (RepeatMasker, bowtie) runs
+    parsed_genome_thresholds = _parse_genome_mask_options(
+        genome_mask, genome_count_all, genome_thresholds
+    )
+
     # Parse allowable Gibbs range
     try:
         min_gibbs, max_gibbs = map(float, allowable_gibbs.split(','))
@@ -242,6 +316,8 @@ def design(
         mixed_lengths=mixed_lengths,
         hp_threshold=hp_threshold,
         di_threshold=di_threshold,
+        genome_count_all=genome_count_all,
+        genome_thresholds=parsed_genome_thresholds,
     )
     if repeatmask:
         # design_probes() saw RepeatMasker's output as a plain repeat-mask file
@@ -340,6 +416,22 @@ def design(
     help='Mask genome alignments (default: off)'
 )
 @click.option(
+    '--genome-count-all',
+    is_flag=True,
+    default=False,
+    help='[Advanced] Count genome mask hits (alignments) on both strands instead of '
+         'legacy + strand counting (-k 1). Slower; default thresholds: 8000,1000,40. '
+         'Requires --genome-mask.'
+)
+@click.option(
+    '--genome-thresholds',
+    default=None,
+    type=str,
+    help='[Advanced] Custom 12,14,16-mer hit thresholds for genome masking as '
+         't12,t14,t16 (0-100000 each; default in count-all mode: 8000,1000,40). '
+         'Requires --genome-count-all.'
+)
+@click.option(
     '--index-dir',
     default=None,
     type=click.Path(exists=True, file_okay=False),
@@ -399,6 +491,8 @@ def hcrdesign(
     species: str,
     pseudogene_mask: bool,
     genome_mask: bool,
+    genome_count_all: bool,
+    genome_thresholds: Optional[str],
     index_dir: str,
     repeatmask_file: str,
     hp_threshold: int,
@@ -424,6 +518,12 @@ def hcrdesign(
 
         probedesign hcrdesign input.fa -p 30 -a B9 --resolve-spacer AA
     """
+    # Validate the genome-mask options first, so a bad combination fails
+    # before anything slow (RepeatMasker, bowtie) runs
+    parsed_genome_thresholds = _parse_genome_mask_options(
+        genome_mask, genome_count_all, genome_thresholds
+    )
+
     from .hcr import design_hcr_probes
     from .hcr_output import write_hcr_output_files, format_hcr_oligos
 
@@ -468,6 +568,8 @@ def hcrdesign(
         resolve_spacer=resolve_spacer,
         output_name=Path(output).name,  # -o may include a directory; names don't
         save_bowtie_raw=save_bowtie_raw,
+        genome_count_all=genome_count_all,
+        genome_thresholds=parsed_genome_thresholds,
     )
 
     if not result.pairs:

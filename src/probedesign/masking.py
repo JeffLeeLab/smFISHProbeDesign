@@ -46,6 +46,58 @@ GENOME_ASSEMBLIES = {
     "drosophila": "BDGP6 (setup_all.sh download)",
 }
 
+# Genome mask n-mer tiers and their hit thresholds (mask where hits > threshold).
+# Legacy mode (-k 1, column 7 + 1) counts copies on the assembly's + strand and
+# always uses the legacy thresholds; count-all mode counts alignment lines on
+# both strands, so its defaults are 2x legacy.
+GENOME_MASK_MERS: Tuple[int, int, int] = (12, 14, 16)
+LEGACY_GENOME_THRESHOLDS: Tuple[int, int, int] = (4000, 500, 20)
+COUNT_ALL_GENOME_THRESHOLDS: Tuple[int, int, int] = (8000, 1000, 40)
+MAX_GENOME_THRESHOLD: int = 100_000
+
+
+def validate_genome_mask_options(
+    count_all: bool = False,
+    thresholds: Optional[Tuple[int, int, int]] = None,
+    genome_mask_enabled: bool = True,
+) -> Tuple[int, int, int]:
+    """Validate genome-mask counting options and return effective (t12, t14, t16).
+
+    Raises:
+        ValueError: custom thresholds without count_all, count_all without
+            genome masking, or thresholds that are not an ordered list/tuple
+            of three ints in 0..MAX_GENOME_THRESHOLD.
+    """
+    if thresholds is not None and not count_all:
+        raise ValueError(
+            "Custom genome_thresholds require genome_count_all=True "
+            "(legacy mode uses fixed thresholds 4000, 500, 20)."
+        )
+    if count_all and not genome_mask_enabled:
+        raise ValueError("genome_count_all=True requires genome_mask=True.")
+    if thresholds is None:
+        return COUNT_ALL_GENOME_THRESHOLDS if count_all else LEGACY_GENOME_THRESHOLDS
+    if (
+        not isinstance(thresholds, (list, tuple))
+        or len(thresholds) != 3
+        or any(
+            isinstance(t, bool) or not isinstance(t, int) or t < 0 or t > MAX_GENOME_THRESHOLD
+            for t in thresholds
+        )
+    ):
+        raise ValueError(
+            f"genome_thresholds must be a list or tuple of three integers between 0 and "
+            f"{MAX_GENOME_THRESHOLD} (12-mer, 14-mer, 16-mer)."
+        )
+    return tuple(thresholds)
+
+
+def genome_mask_label(count_all: bool, thresholds: Tuple[int, int, int]) -> str:
+    """Label for the genome-mask progress line printed by the design functions."""
+    if count_all:
+        return "Genome masking (count-all, >{}/{}/{})".format(*thresholds)
+    return "Genome masking"
+
 
 class BowtieError(subprocess.CalledProcessError):
     """bowtie exited non-zero, e.g. because the index is missing or incomplete."""
@@ -218,6 +270,8 @@ def run_bowtie(
     index_dir: Optional[Path] = None,
     mismatches: int = 0,
     max_hits: int = 1,
+    count_all: bool = False,
+    collect_raw: bool = True,
 ) -> Tuple[List[int], str]:
     """Run bowtie alignment and return hit counts per position.
 
@@ -227,11 +281,21 @@ def run_bowtie(
         database: Name of the bowtie index (e.g., 'humanPseudo', 'human')
         index_dir: Directory containing bowtie indexes
         mismatches: Number of allowed mismatches (default 0)
-        max_hits: Maximum alignments to report per read (default 1)
+        max_hits: Maximum alignments to report per read (bowtie -k, default 1)
+        count_all: If False (legacy), a position's count is column 7 + 1 of
+            its reported line(s); with max_hits=1 that is the number of copies
+            on the assembly's + strand (or - strand if no + alignment exists).
+            If True, count one per reported alignment line (both strands),
+            so counts are capped at max_hits.
+        collect_raw: If False, return "" as raw_output instead of holding the
+            whole bowtie output in memory.
 
     Returns:
         Tuple of (hits, raw_output) where hits is a list of hit counts
         per position and raw_output is the raw bowtie alignment text
+
+    Raises:
+        BowtieError: bowtie exited non-zero (e.g. missing index)
     """
     if index_dir is None:
         index_dir = DEFAULT_INDEX_DIR
@@ -267,40 +331,56 @@ def run_bowtie(
         "-"  # read from stdin
     ]
 
-    try:
-        result = subprocess.run(
-            cmd,
-            input=nmers_fasta,
-            capture_output=True,
-            text=True,
-            check=False  # Don't raise on non-zero exit (no alignments is OK)
-        )
-    except FileNotFoundError as e:
-        raise FileNotFoundError(f"Bowtie not found: {e}")
+    # stdout goes to a temp file, not a pipe: with large -k the output can be
+    # tens of MB, and a file lets subprocess.run() feed stdin and drain stderr
+    # without any pipe-buffer deadlock
+    with tempfile.TemporaryFile(mode="w+") as tmp_stdout:
+        try:
+            result = subprocess.run(
+                cmd,
+                input=nmers_fasta,
+                stdout=tmp_stdout,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,  # Don't raise on non-zero exit (no alignments is OK)
+            )
+        except FileNotFoundError as e:
+            raise FileNotFoundError(f"Bowtie not found: {e}")
 
-    # No alignments still exits 0; non-zero means bowtie itself failed (e.g.
-    # missing index), which would otherwise look like a clean zero-hit run
-    if result.returncode != 0:
-        raise BowtieError(
-            result.returncode, cmd, database,
-            output=result.stdout, stderr=result.stderr,
-        )
+        # No alignments still exits 0; non-zero means bowtie itself failed (e.g.
+        # missing index), which would otherwise look like a clean zero-hit run.
+        # output=None: stdout is in the temp file and may be large
+        if result.returncode != 0:
+            raise BowtieError(
+                result.returncode, cmd, database,
+                output=None, stderr=result.stderr,
+            )
 
-    raw_output = result.stdout
-
-    # Parse bowtie output
-    # Default output format: read_name, strand, ref_name, offset, seq, qual, num_other_alignments, mismatches
-    for line in raw_output.strip().split("\n"):
-        if not line:
-            continue
-        cols = line.split("\t")
-        if len(cols) >= 7:
-            try:
-                position = int(cols[0])  # Read name is the position
-                num_other = int(cols[6])  # Number of other alignments
-                hits[position] = num_other + 1  # Total hits = other + 1
-            except (ValueError, IndexError):
+        # Parse bowtie output
+        # Default output format: read_name, strand, ref_name, offset, seq, qual, num_other_alignments, mismatches
+        tmp_stdout.seek(0)
+        for line in tmp_stdout:
+            line = line.rstrip("\n")
+            if not line:
                 continue
+            cols = line.split("\t")
+            if len(cols) >= 7:
+                try:
+                    position = int(cols[0])  # Read name is the position
+                    if count_all:
+                        int(cols[6])  # same guard as legacy: skip malformed lines
+                        hits[position] += 1  # one per alignment line, both strands
+                    else:
+                        num_other = int(cols[6])  # Number of other alignments
+                        hits[position] = num_other + 1  # Total hits = other + 1
+                except (ValueError, IndexError):
+                    continue
+
+        if collect_raw:
+            tmp_stdout.seek(0)
+            raw_output = tmp_stdout.read()
+        else:
+            raw_output = ""
 
     return hits, raw_output
 
@@ -408,60 +488,68 @@ def genome_mask(
     seq: str,
     species: str = "human",
     index_dir: Optional[Path] = None,
+    count_all: bool = False,
+    thresholds: Optional[Tuple[int, int, int]] = None,
+    collect_raw: bool = True,
 ) -> Tuple[List[int], dict, str]:
     """Create a mask for regions that align to multiple genomic locations.
 
-    Uses multiple mer lengths with different thresholds:
-    - 12-mer with threshold 4000 (very repetitive)
-    - 14-mer with threshold 500
-    - 16-mer with threshold 20
+    Aligns 12-, 14- and 16-mers and masks n-mers with more hits than the
+    tier's threshold. Two counting modes:
+
+    - legacy (default): bowtie -k 1, count = column 7 + 1, i.e. copies on the
+      assembly's + strand (or - if none on +). Thresholds are fixed at
+      4000 / 500 / 20 (LEGACY_GENOME_THRESHOLDS).
+    - count-all: bowtie -k threshold+1, one count per alignment line on both
+      strands (capped at threshold + 1). Thresholds default to
+      8000 / 1000 / 40 (COUNT_ALL_GENOME_THRESHOLDS) and may be customised.
 
     Args:
         seq: Input sequence (lowercase)
         species: Species for genome database ('human', 'mouse', etc.)
         index_dir: Directory containing bowtie indexes
+        count_all: Use count-all mode instead of legacy
+        thresholds: Custom (t12, t14, t16); count-all mode only
+        collect_raw: Build the combined raw bowtie text (else return "")
 
     Returns:
         Tuple of (mask, hits_dict, raw_bowtie_output) where mask is a binary
         mask (1 = masked, 0 = unmasked), hits_dict contains per-position hit
         counts for each tier {"12mer":[], "14mer":[], "16mer":[]}, and
         raw_bowtie_output is the combined raw bowtie alignment text
+
+    Raises:
+        ValueError: unknown species or invalid count_all/thresholds
+        BowtieError: bowtie failed in any tier (no partial result is returned)
     """
     db = GENOME_INDEXES.get(species.lower())
     if not db:
         raise ValueError(f"Unknown species: {species}. Valid options: {list(GENOME_INDEXES)}")
+    tier_thresholds = validate_genome_mask_options(count_all, thresholds)
+    mode = "all" if count_all else "legacy"
 
-    # Run bowtie with different parameters
-    # Note: We need -k to be high enough to count hits above threshold
-    hits_12, raw_12 = run_bowtie(seq, mer_length=12, database=db, index_dir=index_dir, max_hits=5000)
-    hits_14, raw_14 = run_bowtie(seq, mer_length=14, database=db, index_dir=index_dir, max_hits=1000)
-    hits_16, raw_16 = run_bowtie(seq, mer_length=16, database=db, index_dir=index_dir, max_hits=100)
-
-    # Combine raw output with section headers
-    sections = [
-        "=== 12-mer alignment (k=5000, threshold=4000) ===",
-        raw_12,
-        "",
-        "=== 14-mer alignment (k=1000, threshold=500) ===",
-        raw_14,
-        "",
-        "=== 16-mer alignment (k=100, threshold=20) ===",
-        raw_16,
-    ]
-    combined_raw = "\n".join(sections)
-
-    # Convert to masks with respective thresholds
-    mask_12 = hits_to_mask(hits_12, mer_length=12, threshold=4000)
-    mask_14 = hits_to_mask(hits_14, mer_length=14, threshold=500)
-    mask_16 = hits_to_mask(hits_16, mer_length=16, threshold=20)
-
-    # Combine masks (OR)
     combined = [0] * len(seq)
-    for i in range(len(seq)):
-        if mask_12[i] or mask_14[i] or mask_16[i]:
-            combined[i] = 1
+    hits_dict = {}
+    sections = []
+    for mer, thr in zip(GENOME_MASK_MERS, tier_thresholds):
+        k = (thr + 1) if count_all else 1
+        hits, raw = run_bowtie(
+            seq, mer_length=mer, database=db, index_dir=index_dir,
+            max_hits=k, count_all=count_all, collect_raw=collect_raw,
+        )
+        mask = hits_to_mask(hits, mer_length=mer, threshold=thr)
+        # Combine masks (OR)
+        for i, v in enumerate(mask):
+            if v:
+                combined[i] = 1
+        hits_dict[f"{mer}mer"] = hits
+        if collect_raw:
+            if sections:
+                sections.append("")
+            sections.append(f"=== {mer}-mer alignment (mode={mode}, k={k}, threshold={thr}) ===")
+            sections.append(raw)
 
-    hits_dict = {"12mer": hits_12, "14mer": hits_14, "16mer": hits_16}
+    combined_raw = "\n".join(sections) if collect_raw else ""
     return combined, hits_dict, combined_raw
 
 

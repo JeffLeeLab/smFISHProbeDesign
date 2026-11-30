@@ -75,7 +75,7 @@ TransQuant is pinned to a git tag in **three** places — bump all together: `en
 1. Badness per position = `(ΔG − target)²`; `inf` for invalid chars or ΔG outside the allowable range. Defaults: target −23, range −26 to −20 kcal/mol.
 2. Masks, each a line in `_seq.txt`:
    - **R** repeats — N's in input, `--repeatmask-file`, or RepeatMasker
-   - **P** pseudogene / **B** genome — bowtie hits (genome uses 12/14/16-mer tiers)
+   - **P** pseudogene / **B** genome — bowtie hits (genome uses 12/14/16-mer tiers; see "Masking setup" for the two counting modes)
    - **F** thermodynamic — badness is `inf`
    - **L** low-complexity, probe-level — homopolymer ≥ `--hp-threshold` (5) or dinucleotide repeat ≥ `--di-threshold` (3)
 3. DP picks placements minimising mean badness. Fixed length: start-position DP.
@@ -98,12 +98,18 @@ Each pair is two 25-nt halves with a 2-nt gap; the 52-nt block is the DP unit. T
 | drosophila | `drosophilaPseudo` | `drosophila` |
 
   The CLI and app also accept `elegans` (`celegansPseudo` / `celegans`) and `rat` (`ratPseudo` / `rat`). Masking for those needs indices you build yourself.
+- Genome mask counting:
+  - Default is legacy: `-k 1`, copies on the assembly's `+` strand, fixed thresholds 4000/500/20. This reproduces the MATLAB references.
+  - `--genome-count-all` (needs `--genome-mask`) counts hits on both strands with `-k = threshold + 1`; default thresholds 8000/1000/40.
+  - `--genome-thresholds t12,t14,t16` (needs `--genome-count-all`) sets the tiers, each 0–100,000.
+  - Both flags exist on `design` and `hcrdesign`; the app has them under "Advanced genome mask options". Bad combinations raise `ValueError` (API) or a Click usage error (CLI).
 - RepeatMasker: bioconda; mammals need Dfam partition 7 (~56 GB). See `docs/references/repeatmasker.md`.
 
 ## Outputs
 
 - `_seq.txt` and `_HCR_seq.txt` start with `#` lines from `provenance.format_header()`:
   - the parameters, input, version and git hash;
+  - a `# genome counting:` line (legacy or count-all, with thresholds) when the genome mask was applied;
   - each bowtie mask's status, index and fingerprint;
   - the equivalent CLI command.
 
@@ -111,7 +117,7 @@ Each pair is two 25-nt halves with a 2-nt gap; the 52-nt block is the DP unit. T
 - **smFISH** (`output.py`):
   - `_oligos.txt`: TSV of index, start, GC%, Tm, ΔG, sequence, name.
   - `_seq.txt`: sequence blocks with R/P/B/F/L lines and probe labels.
-  - `_bowtie_pseudogene.txt` / `_bowtie_genome.txt`: written when masking is on; `--save-bowtie-raw` adds `_raw` versions.
+  - `_bowtie_pseudogene.txt` / `_bowtie_genome.txt`: written when masking is on; `--save-bowtie-raw` adds `_raw` versions. In count-all mode `_bowtie_genome.txt` counts are capped at `threshold + 1`.
 - **HCR** (`hcr_output.py`): `_HCR_oligos.txt`, `_HCR_seq.txt` and `_HCR_hits.txt`. `--save-bowtie-raw` adds `_HCR_bowtie_*_raw.txt`.
 - **IDT plate** (`idt.py`): `IDT_plate-ordering_<YYYYMMDD>_<genes>.xlsx`, one worksheet per plate named after its genes; columns Well Position / Name / Sequence. Wells fill down columns; each set starts a new column and stays on one plate; plates meet `--min-oligos` (24; HOTPlates 48) where possible. Gene = set name before its region token (`gene_label()`).
 
@@ -126,9 +132,9 @@ python -m pytest tests/
   - CDKN1A (repeat-mask file), also through the CLI;
   - the L mask;
   - mixed length;
-  - KRT19 and mouseMITF with pseudogene and genome masks. These skip if bowtie or the indices are missing.
+  - KRT19, mouseMITF and CDKN1A with pseudogene and genome masks (legacy default), plus count-all runs. These skip if bowtie or the indices are missing.
 - `test_idt.py`: IDT plate gene labels, parsing, packing, sheet/file names, `.xlsx` round trip, `idtplate` CLI.
-- `test_masking.py`: bowtie n-mers skip `>` junction markers (toy index built in the test; skips without bowtie).
+- `test_masking.py`: bowtie n-mers skip `>` junction markers; legacy vs count-all counting and threshold validation (toy index built in the test; skips without bowtie).
 - `test_sequence.py`: sequence cleaning (U → T, ambiguity → N) and its effect on designs.
 - `test_app_utils.py`: app helpers: pasted-FASTA validation, batch name de-duplication, HCR batch ZIP contents.
 - `test_provenance.py`: the `#` run header. It covers:

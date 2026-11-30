@@ -140,6 +140,26 @@ def format_hcr_seq(
     return format_header(result) + "\n".join(output) + "\n"
 
 
+def _genome_hits_note(result: HCRDesignResult) -> str:
+    """Suffix for the 'Genome hits:' line naming the counting mode.
+
+    The total is a sum over n-mer starts and tiers; in count-all mode each
+    summand is capped at threshold + 1, so the caps are given. Returns "" for
+    a result without the run_info params (e.g. one built by hand).
+    """
+    params = (result.run_info or {}).get("params") or {}
+    if "genome_count_all" not in params:
+        return ""
+    if not params["genome_count_all"]:
+        return " (sum over n-mer starts; legacy + strand counts)"
+    from .masking import COUNT_ALL_GENOME_THRESHOLDS
+    t12, t14, t16 = params.get("genome_thresholds") or COUNT_ALL_GENOME_THRESHOLDS
+    return (
+        f" (sum over n-mer starts; both strands, "
+        f"per-start caps {t12 + 1}/{t14 + 1}/{t16 + 1})"
+    )
+
+
 def format_hcr_hits(result: HCRDesignResult) -> str:
     """Format bowtie hit summary for _HCR_hits.txt.
 
@@ -153,6 +173,8 @@ def format_hcr_hits(result: HCRDesignResult) -> str:
     """
     if not result.pairs:
         return "No pairs designed — no hit data.\n"
+
+    genome_note = _genome_hits_note(result)
 
     lines = []
     for pair in result.pairs:
@@ -174,7 +196,7 @@ def format_hcr_hits(result: HCRDesignResult) -> str:
                 total = 0
                 for tier, arr in result.bowtie_genome_hits.items():
                     total += sum(arr[half.position:half.position + HALF_LENGTH])
-                lines.append(f"Genome hits: {total}")
+                lines.append(f"Genome hits: {total}{genome_note}")
             else:
                 lines.append("Genome hits: not checked")
 

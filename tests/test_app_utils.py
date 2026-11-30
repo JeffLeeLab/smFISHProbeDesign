@@ -16,7 +16,9 @@ from utils import (  # noqa: E402
     package_batch_results_zip,
     package_hcr_batch_results_zip,
     run_batch,
+    run_design,
     run_hcr_batch,
+    run_hcr_design,
     unique_output_names,
     validate_fasta_text,
 )
@@ -154,3 +156,109 @@ def test_hcr_zip_includes_raw_bowtie(tmp_path):
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         assert zf.read("gene_HCR_bowtie_pseudogene_raw.txt") == b"pseudo raw\n"
         assert zf.read("gene_HCR_bowtie_genome_raw.txt") == b"genome raw\n"
+
+
+# ── Genome-mask count-all options ───────────────────────────────────────────
+
+_THR = (7, 6, 5)
+
+
+class _Recorder:
+    """Stand-in for design_probes / design_hcr_probes that records its kwargs."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        raise RuntimeError("recorded")
+
+
+def _assert_forwarded(rec):
+    assert len(rec.calls) == 1
+    assert rec.calls[0]["genome_count_all"] is True
+    assert rec.calls[0]["genome_thresholds"] == _THR
+
+
+def test_run_design_forwards_genome_options(monkeypatch, tmp_path):
+    import utils
+    rec = _Recorder()
+    monkeypatch.setattr(utils, "design_probes", rec)
+    out = run_design(
+        str(_small_fasta(tmp_path / "g.fa")), genome_mask=True,
+        genome_count_all=True, genome_thresholds=_THR,
+    )
+    assert "recorded" in out.error
+    _assert_forwarded(rec)
+
+
+def test_run_hcr_design_forwards_genome_options(monkeypatch, tmp_path):
+    import utils
+    rec = _Recorder()
+    monkeypatch.setattr(utils, "design_hcr_probes", rec)
+    out = run_hcr_design(
+        str(_small_fasta(tmp_path / "g.fa")), genome_mask=True,
+        genome_count_all=True, genome_thresholds=_THR,
+    )
+    assert "recorded" in out.error
+    _assert_forwarded(rec)
+
+
+def test_run_batch_forwards_genome_options(monkeypatch, tmp_path):
+    import utils
+    rec = _Recorder()
+    monkeypatch.setattr(utils, "design_probes", rec)
+    results = run_batch(
+        [_small_fasta(tmp_path / "g.fa")],
+        params={"genome_mask": True, "genome_count_all": True, "genome_thresholds": _THR},
+    )
+    assert results[0].status == "error"
+    _assert_forwarded(rec)
+
+
+def test_run_hcr_batch_forwards_genome_options(monkeypatch, tmp_path):
+    import utils
+    rec = _Recorder()
+    monkeypatch.setattr(utils, "design_hcr_probes", rec)
+    results = run_hcr_batch(
+        [_small_fasta(tmp_path / "g.fa")],
+        params={"genome_mask": True, "genome_count_all": True, "genome_thresholds": _THR},
+    )
+    assert results[0].status == "error"
+    _assert_forwarded(rec)
+
+
+def test_genome_options_default_to_legacy(monkeypatch, tmp_path):
+    import utils
+    rec = _Recorder()
+    monkeypatch.setattr(utils, "design_probes", rec)
+    run_batch([_small_fasta(tmp_path / "g.fa")], params={})
+    assert rec.calls[0]["genome_count_all"] is False
+    assert rec.calls[0]["genome_thresholds"] is None
+
+
+_BAD_COMBOS = [
+    ({"genome_mask": False, "genome_count_all": True}, "requires genome_mask=True"),
+    ({"genome_mask": True, "genome_count_all": False, "genome_thresholds": (1, 2, 3)},
+     "require genome_count_all=True"),
+    ({"genome_mask": True, "genome_count_all": True, "genome_thresholds": (1, 2, 100001)},
+     "between 0 and 100000"),
+]
+
+
+@pytest.mark.parametrize("kwargs,msg", _BAD_COMBOS)
+def test_genome_option_errors_single(kwargs, msg, tmp_path):
+    fa = str(_small_fasta(tmp_path / "g.fa"))
+    for fn in (run_design, run_hcr_design):
+        out = fn(fa, **kwargs)
+        assert out.result is None
+        assert msg in out.error
+
+
+@pytest.mark.parametrize("kwargs,msg", _BAD_COMBOS)
+def test_genome_option_errors_batch(kwargs, msg, tmp_path):
+    fa = _small_fasta(tmp_path / "g.fa")
+    for fn in (run_batch, run_hcr_batch):
+        results = fn([fa], params=dict(kwargs))
+        assert results[0].status == "error"
+        assert msg in results[0].error_msg

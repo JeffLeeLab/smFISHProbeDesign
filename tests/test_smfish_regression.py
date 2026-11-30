@@ -13,6 +13,7 @@ are missing. They prepend the running interpreter's bin directory to PATH so
 the conda env's bowtie is found even if the env is not activated.
 """
 
+import inspect
 import os
 import shutil
 import sys
@@ -37,6 +38,8 @@ CDKN1A_DIR = REGRESSION / "CDKN1A_32"
 CDKN1A_FA = CDKN1A_DIR / "CDKN1A.fa"
 CDKN1A_REPEATMASKED = CDKN1A_DIR / "CDKN1A_repeatmasked.fa"
 CDKN1A_REF = CDKN1A_DIR / "CDKN1A_32_genomemaskoff_oligos.txt"
+# MATLAB reference with pseudogene + genome masks on
+CDKN1A_MASKED_REF = CDKN1A_DIR / "CDKN1A_32_oligos.txt"
 
 KRT19_DIR = REGRESSION / "KRT19_withUTRs"
 MOUSE_MITF_DIR = REGRESSION / "mouseMITF"
@@ -265,3 +268,211 @@ def test_mouse_mitf_pseudogene_and_genome_masks_match_reference(mouse_indices):
     assert _designed_sequences(result) == _oligo_sequences(
         MOUSE_MITF_DIR / "mouseMITF_oligos.txt"
     )
+
+
+def test_cdkn1a_pseudogene_and_genome_masks_match_reference(human_indices):
+    """CDKN1A with both bowtie masks (legacy -k 1 genome counting) gives all 32 reference probes."""
+    result = design_probes(
+        str(CDKN1A_FA),
+        n_probes=32,
+        pseudogene_mask=True,
+        genome_mask=True,
+        repeatmask_file=str(CDKN1A_REPEATMASKED),
+        index_dir=human_indices,
+        **REFERENCE_PARAMS,
+        **NO_L_MASK,
+    )
+    assert any(any(hits) for hits in (result.bowtie_genome_hits or {}).values())
+    assert [m.status for m in result.run_info["masks"]] == ["applied", "applied"]
+    assert len(result.probes) == 32
+    assert _designed_sequences(result) == _oligo_sequences(CDKN1A_MASKED_REF)
+
+
+# ── Genome mask count-all mode (skipped without bowtie / indices) ────────────
+
+def _count_all_design(fa, n_probes, index_dir, **kwargs):
+    result = design_probes(
+        str(fa),
+        n_probes=n_probes,
+        pseudogene_mask=True,
+        genome_mask=True,
+        index_dir=index_dir,
+        genome_count_all=True,
+        **REFERENCE_PARAMS,
+        **NO_L_MASK,
+        **kwargs,
+    )
+    assert [m.status for m in result.run_info["masks"]] == ["applied", "applied"]
+    assert result.run_info["params"]["genome_count_all"] is True
+    return result
+
+
+def test_krt19_count_all_matches_reference(human_indices):
+    result = _count_all_design(KRT19_DIR / "KRT19_withUTRs.fa", 32, human_indices)
+    assert _designed_sequences(result) == _oligo_sequences(
+        KRT19_DIR / "KRT19_withUTRs_oligos.txt"
+    )
+
+
+def test_mouse_mitf_count_all_matches_reference(mouse_indices):
+    result = _count_all_design(
+        MOUSE_MITF_DIR / "mouseMITF.fa", 24, mouse_indices,
+        species="mouse",
+        repeatmask_file=str(MOUSE_MITF_DIR / "mouseMITF_repeatmasked.fa"),
+    )
+    assert _designed_sequences(result) == _oligo_sequences(
+        MOUSE_MITF_DIR / "mouseMITF_oligos.txt"
+    )
+
+
+def test_cdkn1a_count_all_differs_from_legacy(human_indices):
+    """Count-all gives 27/32 reference probes, so it cannot be silently running as legacy (32/32)."""
+    result = _count_all_design(
+        CDKN1A_FA, 32, human_indices, repeatmask_file=str(CDKN1A_REPEATMASKED),
+    )
+    assert len(result.probes) == 32
+    reference = set(_oligo_sequences(CDKN1A_MASKED_REF))
+    assert sum(p.sequence in reference for p in result.probes) == 27
+    # Both-strand counts are capped at threshold + 1 per tier
+    caps = {"12mer": 8001, "14mer": 1001, "16mer": 41}
+    for tier, hits in result.bowtie_genome_hits.items():
+        assert max(hits) <= caps[tier]
+    assert max(result.bowtie_genome_hits["12mer"]) == 8001
+
+
+# ── Genome-mask option wiring and validation (no bowtie needed) ──────────────
+
+class _GenomeMaskRecorder:
+    """Stands in for masking.genome_mask: records kwargs, masks nothing."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, seq, species="human", index_dir=None, **kwargs):
+        self.calls.append(kwargs)
+        n = len(seq)
+        return [0] * n, {"12mer": [0] * n, "14mer": [0] * n, "16mer": [0] * n}, "raw"
+
+
+@pytest.fixture
+def genome_recorder(monkeypatch):
+    """Patch the name design_probes() looks up at call time (a local
+    `from .masking import genome_mask`), so no bowtie or index is used."""
+    import probedesign.masking as masking
+    rec = _GenomeMaskRecorder()
+    monkeypatch.setattr(masking, "genome_mask", rec)
+    return rec
+
+
+@pytest.mark.parametrize("save_raw", [False, True])
+def test_design_probes_passes_count_all_options(genome_recorder, save_raw):
+    result = design_probes(
+        str(MIXED_FA), n_probes=5, genome_mask=True,
+        genome_count_all=True, genome_thresholds=[10, 5, 2],
+        save_bowtie_raw=save_raw,
+    )
+    assert genome_recorder.calls == [
+        {"count_all": True, "thresholds": [10, 5, 2], "collect_raw": save_raw}
+    ]
+    params = result.run_info["params"]
+    assert params["genome_count_all"] is True
+    assert params["genome_thresholds"] == (10, 5, 2)
+    assert result.bowtie_genome_raw == ("raw" if save_raw else None)
+
+
+def test_design_probes_genome_mask_defaults_to_legacy(genome_recorder):
+    result = design_probes(str(MIXED_FA), n_probes=5, genome_mask=True)
+    assert genome_recorder.calls == [
+        {"count_all": False, "thresholds": None, "collect_raw": False}
+    ]
+    assert result.run_info["params"]["genome_count_all"] is False
+    assert result.run_info["params"]["genome_thresholds"] is None
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"genome_mask": False, "genome_count_all": True},
+    {"genome_mask": True, "genome_thresholds": (8000, 1000, 40)},
+    {"genome_mask": True, "genome_count_all": True, "genome_thresholds": (8000, 1000)},
+    {"genome_mask": True, "genome_count_all": True, "genome_thresholds": (8000, 100001, 40)},
+])
+def test_design_probes_rejects_bad_genome_options_before_reading_input(tmp_path, kwargs):
+    missing = tmp_path / "does_not_exist.fa"
+    with pytest.raises(ValueError):
+        design_probes(str(missing), **kwargs)
+
+
+def test_design_probes_new_genome_params_are_keyword_only_and_last():
+    params = list(inspect.signature(design_probes).parameters.values())
+    assert [p.name for p in params[-2:]] == ["genome_count_all", "genome_thresholds"]
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in params[-2:])
+    assert all(p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD for p in params[:-2])
+
+
+# ── `design` CLI: genome-mask option validation ──────────────────────────────
+
+GENOME_CLI_ERRORS = [
+    (["--genome-count-all"], "--genome-count-all"),
+    (["--genome-mask", "--genome-thresholds", "8000,1000,40"], "--genome-thresholds"),
+    (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000"], "--genome-thresholds"),
+    (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,foo,40"], "--genome-thresholds"),
+    (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,-1,40"], "--genome-thresholds"),
+    (["--genome-mask", "--genome-count-all", "--genome-thresholds", "100001,1000,40"], "--genome-thresholds"),
+]
+
+
+def _fail_if_called(*args, **kwargs):
+    raise AssertionError("must not be called for invalid genome-mask options")
+
+
+@pytest.mark.parametrize("args,option", GENOME_CLI_ERRORS)
+def test_design_cli_rejects_bad_genome_options(args, option, monkeypatch, tmp_path):
+    """Usage error (exit 2) naming the option, before the design runs."""
+    import probedesign.cli as cli
+    monkeypatch.setattr(cli, "design_probes", _fail_if_called)
+    result = CliRunner().invoke(main, [
+        "design", str(CDKN1A_FA), "-o", str(tmp_path / "x"), "--quiet", *args,
+    ])
+    assert result.exit_code == 2, f"{result.output}\n{result.exception!r}"
+    assert option in result.output
+
+
+def test_design_cli_rejects_count_all_before_repeatmasker(monkeypatch, tmp_path):
+    """--repeatmask --genome-count-all without --genome-mask fails before RepeatMasker runs."""
+    import probedesign.cli as cli
+    import probedesign.masking as masking
+    # cli.design imports run_repeatmasker from .masking when it needs it
+    monkeypatch.setattr(masking, "run_repeatmasker", _fail_if_called)
+    monkeypatch.setattr(cli, "design_probes", _fail_if_called)
+    result = CliRunner().invoke(main, [
+        "design", str(CDKN1A_FA), "-o", str(tmp_path / "x"), "--quiet",
+        "--repeatmask", "--genome-count-all",
+    ])
+    assert result.exit_code == 2, f"{result.output}\n{result.exception!r}"
+    assert "--genome-count-all" in result.output
+
+
+@pytest.mark.parametrize("args,expected", [
+    (["--genome-mask", "--genome-count-all"], None),
+    (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000,30"], (8000, 1000, 30)),
+])
+def test_design_cli_passes_genome_options(args, expected, monkeypatch, tmp_path):
+    """Valid options reach design_probes() as genome_count_all=True and the parsed tuple."""
+    import probedesign.cli as cli
+    calls = []
+
+    def recorder(**kwargs):
+        calls.append(dict(kwargs))
+        # Real design without bowtie, so the command can write its files
+        kwargs.update(genome_mask=False, genome_count_all=False, genome_thresholds=None)
+        return design_probes(**kwargs)
+
+    monkeypatch.setattr(cli, "design_probes", recorder)
+    result = CliRunner().invoke(main, [
+        "design", str(CDKN1A_FA), "-n", "5", "--repeatmask-file", str(CDKN1A_REPEATMASKED),
+        "-o", str(tmp_path / "x"), "--quiet", *args,
+    ])
+    assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+    assert len(calls) == 1
+    assert calls[0]["genome_mask"] is True
+    assert calls[0]["genome_count_all"] is True
+    assert calls[0]["genome_thresholds"] == expected

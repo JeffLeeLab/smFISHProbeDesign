@@ -578,6 +578,125 @@ class TestOutputFormatting:
             assert os.path.exists(os.path.join(tmpdir, "GENE_HCR_hits.txt"))
 
 
+class TestHitsGenomeAnnotation:
+    """'Genome hits:' line in _HCR_hits.txt names the counting mode."""
+
+    def _result_with_hits(self, params):
+        tmp = _write_temp_fasta(MULTI_PAIR_SEQ, "GENE")
+        try:
+            result = design_hcr_probes(tmp, n_pairs=2, output_name="GENE")
+        finally:
+            os.unlink(tmp)
+        assert result.pairs
+        n = len(result.input_sequence)
+        result.bowtie_genome_hits = {"12mer": [1] * n, "14mer": [2] * n, "16mer": [0] * n}
+        result.run_info = {"params": params} if params is not None else {}
+        return result
+
+    def _genome_lines(self, result):
+        return [l for l in format_hcr_hits(result).splitlines() if l.startswith("Genome hits:")]
+
+    def test_legacy(self):
+        lines = self._genome_lines(self._result_with_hits(
+            {"genome_count_all": False, "genome_thresholds": None}))
+        # 25 starts x (1 + 2 + 0) per half
+        assert lines and all(
+            l == "Genome hits: 75 (sum over n-mer starts; legacy + strand counts)" for l in lines)
+
+    def test_count_all_custom_thresholds(self):
+        lines = self._genome_lines(self._result_with_hits(
+            {"genome_count_all": True, "genome_thresholds": (10, 5, 2)}))
+        assert lines and all(
+            l == "Genome hits: 75 (sum over n-mer starts; both strands, per-start caps 11/6/3)"
+            for l in lines)
+
+    def test_count_all_default_thresholds(self):
+        lines = self._genome_lines(self._result_with_hits(
+            {"genome_count_all": True, "genome_thresholds": None}))
+        assert lines and all(l.endswith("per-start caps 8001/1001/41)") for l in lines)
+
+    def test_hand_built_result_gives_bare_total(self):
+        for params in (None, {"genome_mask": True}):
+            lines = self._genome_lines(self._result_with_hits(params))
+            assert lines and all(l == "Genome hits: 75" for l in lines)
+
+    def test_not_checked_unchanged(self):
+        result = self._result_with_hits({"genome_count_all": False})
+        result.bowtie_genome_hits = None
+        assert all(l == "Genome hits: not checked" for l in self._genome_lines(result))
+
+    def test_design_run_info_drives_annotation(self):
+        """A real design result (no masking) carries the key, so the legacy label shows."""
+        tmp = _write_temp_fasta(MULTI_PAIR_SEQ, "GENE")
+        try:
+            result = design_hcr_probes(tmp, n_pairs=2)
+        finally:
+            os.unlink(tmp)
+        assert result.run_info["params"]["genome_count_all"] is False
+        assert result.run_info["params"]["genome_thresholds"] is None
+        n = len(result.input_sequence)
+        result.bowtie_genome_hits = {"12mer": [1] * n}
+        assert all(l.endswith("legacy + strand counts)") for l in self._genome_lines(result))
+
+
+class TestGenomeMaskOptions:
+    """design_hcr_probes() genome-mask count-all wiring and validation (no bowtie)."""
+
+    @pytest.fixture
+    def recorder(self, monkeypatch):
+        import probedesign.masking as masking
+        calls = []
+
+        def fake_genome_mask(seq, species="human", index_dir=None, **kwargs):
+            calls.append(kwargs)
+            n = len(seq)
+            return [0] * n, {"12mer": [0] * n, "14mer": [0] * n, "16mer": [0] * n}, "raw"
+
+        # design_hcr_probes() does `from .masking import genome_mask` at call time
+        monkeypatch.setattr(masking, "genome_mask", fake_genome_mask)
+        return calls
+
+    @pytest.mark.parametrize("save_raw", [False, True])
+    def test_passes_count_all_options(self, recorder, save_raw):
+        tmp = _write_temp_fasta(MULTI_PAIR_SEQ, "GENE")
+        try:
+            result = design_hcr_probes(
+                tmp, n_pairs=2, genome_mask=True, save_bowtie_raw=save_raw,
+                genome_count_all=True, genome_thresholds=(10, 5, 2),
+            )
+        finally:
+            os.unlink(tmp)
+        assert recorder == [{"count_all": True, "thresholds": (10, 5, 2), "collect_raw": save_raw}]
+        assert result.run_info["params"]["genome_count_all"] is True
+        assert result.run_info["params"]["genome_thresholds"] == (10, 5, 2)
+        assert result.bowtie_genome_raw == ("raw" if save_raw else None)
+
+    def test_defaults_to_legacy(self, recorder):
+        tmp = _write_temp_fasta(MULTI_PAIR_SEQ, "GENE")
+        try:
+            design_hcr_probes(tmp, n_pairs=2, genome_mask=True)
+        finally:
+            os.unlink(tmp)
+        assert recorder == [{"count_all": False, "thresholds": None, "collect_raw": False}]
+
+    @pytest.mark.parametrize("kwargs", [
+        {"genome_mask": False, "genome_count_all": True},
+        {"genome_mask": True, "genome_thresholds": (8000, 1000, 40)},
+        {"genome_mask": True, "genome_count_all": True, "genome_thresholds": (8000, -1, 40)},
+        {"genome_mask": True, "genome_count_all": True, "genome_thresholds": 40},
+    ])
+    def test_rejects_bad_options_before_reading_input(self, tmp_path, kwargs):
+        with pytest.raises(ValueError):
+            design_hcr_probes(str(tmp_path / "does_not_exist.fa"), **kwargs)
+
+    def test_new_params_are_keyword_only_and_last(self):
+        import inspect
+        params = list(inspect.signature(design_hcr_probes).parameters.values())
+        assert [p.name for p in params[-2:]] == ["genome_count_all", "genome_thresholds"]
+        assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in params[-2:])
+        assert all(p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD for p in params[:-2])
+
+
 # ── CLI Tests ────────────────────────────────────────────────────────────────
 
 class TestCLI:
@@ -595,6 +714,112 @@ class TestCLI:
         names = [row.split("\t")[-1] for row in rows]
         assert names, "expected at least one probe pair"
         assert all(name.startswith("EIF1_HCRB1_") for name in names), names
+
+    # ── genome-mask option validation ──
+
+    EIF1_FA = _repo_root / "tests" / "regression" / "EIF1_CDS_HCR" / "EIF1_Exons.fasta"
+
+    @staticmethod
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("must not be called for invalid genome-mask options")
+
+    @pytest.mark.parametrize("args,option", [
+        (["--genome-count-all"], "--genome-count-all"),
+        (["--genome-mask", "--genome-thresholds", "8000,1000,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,foo,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,-1,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "100001,1000,40"], "--genome-thresholds"),
+    ])
+    def test_rejects_bad_genome_options(self, args, option, monkeypatch, tmp_path):
+        """Usage error (exit 2) naming the option, before the design runs."""
+        import probedesign.hcr as hcr
+        # hcrdesign imports design_hcr_probes from .hcr at call time
+        monkeypatch.setattr(hcr, "design_hcr_probes", self._fail_if_called)
+        result = CliRunner().invoke(main, [
+            "hcrdesign", str(self.EIF1_FA), "-o", str(tmp_path / "x"), "--quiet", *args,
+        ])
+        assert result.exit_code == 2, f"{result.output}\n{result.exception!r}"
+        assert option in result.output
+
+    @pytest.mark.parametrize("args,expected", [
+        (["--genome-mask", "--genome-count-all"], None),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000,30"], (8000, 1000, 30)),
+    ])
+    def test_passes_genome_options(self, args, expected, monkeypatch, tmp_path):
+        """Valid options reach design_hcr_probes() as genome_count_all=True and the parsed tuple."""
+        import probedesign.hcr as hcr
+        real = hcr.design_hcr_probes
+        calls = []
+
+        def recorder(**kwargs):
+            calls.append(dict(kwargs))
+            # Real design without bowtie, so the command can write its files
+            kwargs.update(genome_mask=False, genome_count_all=False, genome_thresholds=None)
+            return real(**kwargs)
+
+        monkeypatch.setattr(hcr, "design_hcr_probes", recorder)
+        result = CliRunner().invoke(main, [
+            "hcrdesign", str(self.EIF1_FA), "-p", "3", "-o", str(tmp_path / "x"), "--quiet", *args,
+        ])
+        assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+        assert len(calls) == 1
+        assert calls[0]["genome_mask"] is True
+        assert calls[0]["genome_count_all"] is True
+        assert calls[0]["genome_thresholds"] == expected
+
+    # ── genome-mask option validation ──
+
+    EIF1_FA = _repo_root / "tests" / "regression" / "EIF1_CDS_HCR" / "EIF1_Exons.fasta"
+
+    @staticmethod
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("must not be called for invalid genome-mask options")
+
+    @pytest.mark.parametrize("args,option", [
+        (["--genome-count-all"], "--genome-count-all"),
+        (["--genome-mask", "--genome-thresholds", "8000,1000,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,foo,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,-1,40"], "--genome-thresholds"),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "100001,1000,40"], "--genome-thresholds"),
+    ])
+    def test_rejects_bad_genome_options(self, args, option, monkeypatch, tmp_path):
+        """Usage error (exit 2) naming the option, before the design runs."""
+        import probedesign.hcr as hcr
+        # hcrdesign imports design_hcr_probes from .hcr at call time
+        monkeypatch.setattr(hcr, "design_hcr_probes", self._fail_if_called)
+        result = CliRunner().invoke(main, [
+            "hcrdesign", str(self.EIF1_FA), "-o", str(tmp_path / "x"), "--quiet", *args,
+        ])
+        assert result.exit_code == 2, f"{result.output}\n{result.exception!r}"
+        assert option in result.output
+
+    @pytest.mark.parametrize("args,expected", [
+        (["--genome-mask", "--genome-count-all"], None),
+        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000,30"], (8000, 1000, 30)),
+    ])
+    def test_passes_genome_options(self, args, expected, monkeypatch, tmp_path):
+        """Valid options reach design_hcr_probes() as genome_count_all=True and the parsed tuple."""
+        import probedesign.hcr as hcr
+        real = hcr.design_hcr_probes
+        calls = []
+
+        def recorder(**kwargs):
+            calls.append(dict(kwargs))
+            # Real design without bowtie, so the command can write its files
+            kwargs.update(genome_mask=False, genome_count_all=False, genome_thresholds=None)
+            return real(**kwargs)
+
+        monkeypatch.setattr(hcr, "design_hcr_probes", recorder)
+        result = CliRunner().invoke(main, [
+            "hcrdesign", str(self.EIF1_FA), "-p", "3", "-o", str(tmp_path / "x"), "--quiet", *args,
+        ])
+        assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+        assert len(calls) == 1
+        assert calls[0]["genome_mask"] is True
+        assert calls[0]["genome_count_all"] is True
+        assert calls[0]["genome_thresholds"] == expected
 
 
 if __name__ == "__main__":

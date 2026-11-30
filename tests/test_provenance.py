@@ -51,6 +51,7 @@ from probedesign.masking import (
 from probedesign.output import format_seq_content, write_seq_file
 from probedesign.provenance import (
     PASTED_INPUT_NAME,
+    MaskRecord,
     bowtie_mask_record,
     build_command,
     display_index_dir,
@@ -649,13 +650,14 @@ SMFISH_NON_DEFAULT = dict(
     n_probes=7, oligo_length=22, mixed_lengths=(16, 24), spacer_length=5,
     target_gibbs=-24.5, allowable_gibbs=(-27.0, -19.0), species="mouse",
     pseudogene_mask=True, genome_mask=True, hp_threshold=7, di_threshold=5,
-    save_bowtie_raw=True,
+    save_bowtie_raw=True, genome_count_all=True, genome_thresholds=(6000, 800, 30),
 )
 HCR_NON_DEFAULT = dict(
     n_pairs=11, amplifier="B9", target_gibbs=-30.0, strict_range=(-34.0, -28.0),
     asymmetric_gibbs=True, lenient_gibbs_min=-40.0, asymmetric_bowtie=True,
     pair_spacing=4, species="mouse", pseudogene_mask=True, genome_mask=True,
     hp_threshold=7, di_threshold=5, resolve_spacer="AA", save_bowtie_raw=True,
+    genome_count_all=True, genome_thresholds=(6000, 800, 30),
 )
 
 # ... and what the CLI should parse back from the command (click parameter names)
@@ -663,13 +665,14 @@ SMFISH_PARSED = dict(
     n_probes=7, spacer_length=5, target_gibbs=-24.5, allowable_gibbs="-27.0,-19.0",
     species="mouse", pseudogene_mask=True, genome_mask=True, hp_threshold=7,
     di_threshold=5, save_bowtie_raw=True, output="renamed",
+    genome_count_all=True, genome_thresholds="6000,800,30",
 )
 HCR_PARSED = dict(
     n_pairs=11, amplifier="B9", target_gibbs=-30.0, allowable_gibbs="-34.0,-28.0",
     asymmetric_gibbs=True, lenient_gibbs_min=-40.0, asymmetric_bowtie=True,
     pair_spacing=4, species="mouse", pseudogene_mask=True, genome_mask=True,
     hp_threshold=7, di_threshold=5, resolve_spacer="AA", save_bowtie_raw=True,
-    output="renamed",
+    output="renamed", genome_count_all=True, genome_thresholds="6000,800,30",
 )
 
 # Options of the CLI commands that are not design parameters
@@ -741,6 +744,7 @@ def test_command_flags_exist_and_parse_back(tool, variant, tmp_path, monkeypatch
             "--probes", "--oligo-length", "--spacer-length", "--target-gibbs",
             "--allowable-gibbs", "--species", "--pseudogene-mask", "--genome-mask",
             "--index-dir", "--hp-threshold", "--di-threshold", "--save-bowtie-raw", "--output",
+            "--genome-count-all", "--genome-thresholds",
         }
         expected_flags.add("--repeatmask" if variant.startswith("auto") else "--repeatmask-file")
     else:
@@ -750,6 +754,7 @@ def test_command_flags_exist_and_parse_back(tool, variant, tmp_path, monkeypatch
             "--pair-spacing", "--species", "--pseudogene-mask", "--genome-mask",
             "--index-dir", "--repeatmask-file", "--hp-threshold", "--di-threshold",
             "--resolve-spacer", "--save-bowtie-raw", "--output",
+            "--genome-count-all", "--genome-thresholds",
         }
     assert flags == expected_flags
 
@@ -801,7 +806,7 @@ def test_smfish_defaults_agree_between_api_cli_and_command():
     assert tuple(map(float, cli["allowable_gibbs"].split(","))) == api["allowable_gibbs"].default
     for name in ("n_probes", "spacer_length", "target_gibbs", "species", "pseudogene_mask",
                  "genome_mask", "index_dir", "repeatmask_file", "save_bowtie_raw",
-                 "hp_threshold", "di_threshold"):
+                 "hp_threshold", "di_threshold", "genome_count_all", "genome_thresholds"):
         assert cli[name] == api[name].default, name
     assert api["mixed_lengths"].default is None
 
@@ -817,8 +822,146 @@ def test_hcr_defaults_agree_between_api_cli_and_command():
     for name in ("n_pairs", "amplifier", "target_gibbs", "asymmetric_gibbs", "lenient_gibbs_min",
                  "asymmetric_bowtie", "pair_spacing", "species", "pseudogene_mask", "genome_mask",
                  "index_dir", "repeatmask_file", "hp_threshold", "di_threshold",
-                 "resolve_spacer", "save_bowtie_raw"):
+                 "resolve_spacer", "save_bowtie_raw", "genome_count_all", "genome_thresholds"):
         assert cli[name] == api[name].default, name
+
+
+# ── Genome counting (legacy / count-all) ─────────────────────────────────────
+
+LEGACY_COUNTING = "legacy (+ strand, 12/14/16-mer > 4000/500/20)"
+COUNT_ALL_DEFAULT_COUNTING = "count-all (both strands, 12/14/16-mer > 8000/1000/40)"
+COUNT_ALL_CUSTOM_COUNTING = "count-all (both strands, 12/14/16-mer > 6000/800/30)"
+
+
+def _with_genome_mask(result, status="applied", **params):
+    """result with genome_mask on, the given params and one B mask record of that status."""
+    info = copy.deepcopy(result.run_info)
+    info["params"].update(genome_mask=True, **params)
+    info["masks"] = [MaskRecord(
+        letter="B", status=status, index=HUMAN_GENOME_INDEX, assembly="GRCh38",
+        fingerprint="0123456789ab" if status == "applied" else None,
+        error="bowtie exited with code 1" if status == "failed" else None,
+    )]
+    return dataclasses.replace(result, run_info=info)
+
+
+@pytest.mark.parametrize("tool", ["smfish", "hcr"])
+def test_genome_counting_line_absent_when_genome_mask_off(tool):
+    result = _smfish(n_probes=5) if tool == "smfish" else _hcr(n_pairs=5)
+    header = _header_lines(format_header(result))
+    assert _fields(header)["genome mask"] == "off"
+    assert not any(line.startswith("# genome counting:") for line in header)
+    assert "--genome-count-all" not in _header_command(header)
+
+
+@pytest.mark.parametrize("tool", ["smfish", "hcr"])
+@pytest.mark.parametrize("params,counting,thresholds_flag", [
+    (dict(genome_count_all=False, genome_thresholds=None), LEGACY_COUNTING, None),
+    (dict(genome_count_all=True, genome_thresholds=None), COUNT_ALL_DEFAULT_COUNTING, None),
+    # The app passes the default tuple explicitly: same header, same command
+    (dict(genome_count_all=True, genome_thresholds=(8000, 1000, 40)), COUNT_ALL_DEFAULT_COUNTING, None),
+    (dict(genome_count_all=True, genome_thresholds=(6000, 800, 30)), COUNT_ALL_CUSTOM_COUNTING,
+     "--genome-thresholds 6000,800,30"),
+], ids=["legacy", "count-all-default", "count-all-explicit-default", "count-all-custom"])
+def test_genome_counting_line_and_command(tool, params, counting, thresholds_flag):
+    """An applied genome mask gets a `genome counting:` line under `genome mask:`."""
+    base = _smfish(n_probes=5) if tool == "smfish" else _hcr(n_pairs=5)
+    result = _with_genome_mask(base, **params)
+    header = _header_lines(format_header(result))
+
+    labels = [line.split(":", 1)[0] for line in header]
+    assert labels.index("# genome counting") == labels.index("# genome mask") + 1
+    assert f"# genome counting:  {counting}" in header
+    assert _fields(header)["genome counting"] == counting
+
+    tokens = _command_tokens(_header_command(header))
+    options = _command_options(tokens[3:])
+    assert options["--genome-mask"] is True
+    if params["genome_count_all"]:
+        assert options["--genome-count-all"] is True
+        # --genome-count-all comes straight after --genome-mask
+        assert tokens[tokens.index("--genome-mask") + 1] == "--genome-count-all"
+    else:
+        assert "--genome-count-all" not in options
+    if thresholds_flag:
+        assert thresholds_flag in " ".join(tokens)
+    else:
+        assert "--genome-thresholds" not in options
+
+
+def test_genome_counting_line_absent_when_genome_mask_failed():
+    """A failed B mask has no counting line, but the command keeps the count-all request."""
+    result = _with_genome_mask(
+        _smfish(n_probes=5), status="failed",
+        genome_count_all=True, genome_thresholds=(6000, 800, 30),
+    )
+    header = _header_lines(format_header(result))
+    assert _fields(header)["genome mask"].startswith("FAILED, not applied: ")
+    assert not any(line.startswith("# genome counting:") for line in header)
+    assert "--genome-mask --genome-count-all --genome-thresholds 6000,800,30" in _header_command(header)
+
+
+# Thresholds for the executed round trips. (6000, 800, 30) masks more than the
+# default (8000, 1000, 40) on both inputs (CDKN1A smFISH: 391 vs 347 B
+# positions; EIF1 HCR: 606 vs 541) and still leaves 30 probes / 8 pairs.
+CUSTOM_GENOME_THRESHOLDS = (6000, 800, 30)
+
+
+def _b_line(result):
+    return result.mask_strings[result.mask_kinds.index("B")]
+
+
+def _counting_line(header):
+    (line,) = [l for l in header if l.startswith("# genome counting:")]
+    return line
+
+
+@pytest.mark.parametrize("tool", ["smfish", "hcr"])
+def test_count_all_command_round_trip(tool, human_indices, tmp_path, monkeypatch):
+    """Count-all designs (default and custom thresholds) rerun through the CLI from their header command."""
+    b_lines = {}
+    for thresholds, counting in [(None, COUNT_ALL_DEFAULT_COUNTING),
+                                 (CUSTOM_GENOME_THRESHOLDS, COUNT_ALL_CUSTOM_COUNTING)]:
+        options = dict(genome_mask=True, genome_count_all=True, genome_thresholds=thresholds)
+        if tool == "smfish":
+            result = _smfish(n_probes=30, **NO_L_MASK, **options)
+            assert len(result.probes) >= 10
+            workdir, render = CDKN1A_DIR, _render
+        else:
+            result = _hcr(n_pairs=8, amplifier="B3", **options)
+            assert len(result.pairs) >= 3
+            workdir, render = EIF1_DIR, format_hcr_seq
+        assert failed_masks(result) == [] and "B" in result.mask_kinds
+        b_lines[thresholds] = _b_line(result)
+
+        text = render(result)
+        header = _header_lines(text)
+        assert _counting_line(header) == f"# genome counting:  {counting}"
+        command = build_command(result)
+        assert "--genome-count-all" in command
+        assert ("--genome-thresholds 6000,800,30" in command) == (thresholds is not None)
+
+        out_dir = tmp_path / ("custom" if thresholds else "default")
+        out_dir.mkdir()
+        prefix = _run_command(command, workdir, out_dir, monkeypatch)
+
+        if tool == "smfish":
+            assert _oligo_sequences(f"{prefix}_oligos.txt") == [p.sequence for p in result.probes]
+            rt_text = Path(f"{prefix}_seq.txt").read_text()
+        else:
+            rows = _hcr_oligo_rows(Path(f"{prefix}_HCR_oligos.txt").read_text())
+            assert rows == _hcr_oligo_rows(format_hcr_oligos(result))
+            rt_text = Path(f"{prefix}_HCR_seq.txt").read_text()
+        # Same overlay, B line included
+        assert _without_header(rt_text) == _without_header(text)
+        rt_header = _header_lines(rt_text)
+        assert _counting_line(rt_header) == _counting_line(header)
+        assert _drop_output(_command_tokens(_header_command(rt_header))) == \
+            _drop_output(_command_tokens(command))
+
+    # The custom thresholds really change the B mask
+    assert b_lines[CUSTOM_GENOME_THRESHOLDS] != b_lines[None]
+    assert b_lines[CUSTOM_GENOME_THRESHOLDS].count("B") > b_lines[None].count("B")
 
 
 # ── Mask records (bowtie masks) ──────────────────────────────────────────────
@@ -863,6 +1006,7 @@ def test_krt19_smfish_masks_are_recorded(human_indices):
     _check_applied_krt19_masks(result)
     fields = _fields(_header_lines(format_header(result)))
     assert fields["probes found"] == f"{len(result.probes)} / 32"
+    assert fields["genome counting"] == LEGACY_COUNTING
 
 
 def test_krt19_hcr_masks_are_recorded(human_indices):
@@ -877,11 +1021,13 @@ def test_krt19_hcr_masks_are_recorded(human_indices):
 def test_broken_index_marks_genome_mask_failed(tool, bowtie_env, tmp_path):
     """bowtie exits non-zero on an empty index dir: the genome mask is recorded as failed."""
     index_dir = str(tmp_path)
+    # Count-all with custom thresholds: the command must still carry the request
+    count_all = dict(genome_count_all=True, genome_thresholds=(6000, 800, 30))
     if tool == "smfish":
-        result = _smfish(genome_mask=True, index_dir=index_dir)
+        result = _smfish(genome_mask=True, index_dir=index_dir, **count_all)
         assert result.probes
     else:
-        result = _hcr(n_pairs=5, genome_mask=True, index_dir=index_dir)
+        result = _hcr(n_pairs=5, genome_mask=True, index_dir=index_dir, **count_all)
         assert result.pairs
 
     (record,) = failed_masks(result)
@@ -899,6 +1045,10 @@ def test_broken_index_marks_genome_mask_failed(tool, bowtie_env, tmp_path):
     # A custom index dir is printed as given: on the index dir and command lines only
     assert fields["index dir"] == index_dir
     assert f"--index-dir {shlex.quote(index_dir)}" in _header_command(header)
+    # No counting line for a mask that was not applied; the command is the request
+    assert "genome counting" not in fields
+    assert not any(line.startswith("# genome counting:") for line in header)
+    assert "--genome-mask --genome-count-all --genome-thresholds 6000,800,30" in _header_command(header)
     for line in text.splitlines():
         if index_dir in line:
             assert line.startswith(("# index dir:", "# command:")), line

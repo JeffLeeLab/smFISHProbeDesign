@@ -20,9 +20,11 @@ from typing import List, Optional
 
 from . import __version__
 from .masking import (
+    COUNT_ALL_GENOME_THRESHOLDS,
     DEFAULT_INDEX_DIR,
     GENOME_ASSEMBLIES,
     GENOME_INDEXES,
+    LEGACY_GENOME_THRESHOLDS,
     PSEUDOGENE_INDEXES,
     BowtieError,
     bowtie_version,
@@ -221,6 +223,12 @@ def build_command(result) -> str:
     add("--species", p["species"], "human")
     add_flag("--pseudogene-mask", p["pseudogene_mask"])
     add_flag("--genome-mask", p["genome_mask"])
+    # The command is the request: these flags stay even if the genome mask FAILED
+    if p["genome_mask"] and p.get("genome_count_all"):
+        parts.append("--genome-count-all")
+        thr = p.get("genome_thresholds")
+        if thr is not None and tuple(thr) != COUNT_ALL_GENOME_THRESHOLDS:
+            parts.append(_option("--genome-thresholds", ",".join(str(t) for t in thr)))
     if (p["pseudogene_mask"] or p["genome_mask"]) and display_index_dir(info["index_dir"]) != "default":
         parts.append(_option("--index-dir", info["index_dir"]))
 
@@ -356,6 +364,15 @@ def format_header(result, drawn_kinds: Optional[List[str]] = None) -> str:
         _line("pseudogene mask", _mask_line(result, "P", p["pseudogene_mask"])),
         _line("genome mask", _mask_line(result, "B", p["genome_mask"])),
     ]
+    genome_record = next((m for m in info["masks"] if m.letter == "B"), None)
+    if p["genome_mask"] and genome_record is not None and genome_record.status == "applied":
+        if p.get("genome_count_all"):
+            t12, t14, t16 = p.get("genome_thresholds") or COUNT_ALL_GENOME_THRESHOLDS
+            counting = f"count-all (both strands, 12/14/16-mer > {t12}/{t14}/{t16})"
+        else:
+            t12, t14, t16 = LEGACY_GENOME_THRESHOLDS
+            counting = f"legacy (+ strand, 12/14/16-mer > {t12}/{t14}/{t16})"
+        lines.append(_line("genome counting", counting))
     if p["pseudogene_mask"] or p["genome_mask"]:
         lines += [
             _line("index dir", display_index_dir(info["index_dir"])),

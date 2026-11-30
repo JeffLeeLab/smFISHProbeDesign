@@ -20,7 +20,12 @@ from .sequence import (
     reverse_complement, percent_gc, has_invalid_chars, clean_sequence, is_valid_sequence,
 )
 from .fasta import read_fasta, sequences_to_single_string, get_basename
-from .masking import has_homopolymer, has_dinucleotide_repeat
+from .masking import (
+    has_homopolymer,
+    has_dinucleotide_repeat,
+    validate_genome_mask_options,
+    genome_mask_label,
+)
 from .provenance import new_run_info, bowtie_mask_record
 
 
@@ -378,6 +383,9 @@ def design_hcr_probes(
     resolve_spacer: Optional[str] = None,
     output_name: Optional[str] = None,
     save_bowtie_raw: bool = False,
+    *,
+    genome_count_all: bool = False,
+    genome_thresholds: Optional[Tuple[int, int, int]] = None,
 ) -> HCRDesignResult:
     """Design HCR split-initiator probe pairs for a target sequence.
 
@@ -403,12 +411,28 @@ def design_hcr_probes(
         resolve_spacer: Resolve WW spacer to explicit bases
         output_name: Output file prefix
         save_bowtie_raw: Save raw bowtie output
+        genome_count_all: Keyword-only. Count genome-mask hits on both
+            strands (bowtie -k threshold+1) instead of legacy + strand
+            counting (-k 1). Requires genome_mask=True.
+        genome_thresholds: Keyword-only. Custom (t12, t14, t16) genome-mask
+            thresholds, each 0..100000; count-all mode only (default there
+            8000, 1000, 40).
 
     Returns:
         HCRDesignResult containing designed probe pairs
+
+    Raises:
+        ValueError: unknown amplifier or invalid genome-mask options (raised
+            before the input file is read)
     """
     if amplifier not in AMPLIFIER_TABLE:
         raise ValueError(f"Unknown amplifier: {amplifier}. Valid: {VALID_AMPLIFIERS}")
+
+    genome_tiers = validate_genome_mask_options(
+        count_all=genome_count_all,
+        thresholds=genome_thresholds,
+        genome_mask_enabled=genome_mask,
+    )
 
     # Read input sequence
     headers, seqs = read_fasta(input_file)
@@ -432,6 +456,8 @@ def design_hcr_probes(
             "species": species,
             "pseudogene_mask": pseudogene_mask,
             "genome_mask": genome_mask,
+            "genome_count_all": genome_count_all,
+            "genome_thresholds": tuple(genome_thresholds) if genome_thresholds is not None else None,
             "hp_threshold": hp_threshold,
             "di_threshold": di_threshold,
             "resolve_spacer": resolve_spacer,
@@ -517,7 +543,12 @@ def design_hcr_probes(
 
         if genome_mask:
             try:
-                gmask, genome_hits_dict, genome_raw = get_genome_mask(seq, species, idx_dir)
+                gmask, genome_hits_dict, genome_raw = get_genome_mask(
+                    seq, species, idx_dir,
+                    count_all=genome_count_all,
+                    thresholds=genome_thresholds,
+                    collect_raw=save_bowtie_raw,
+                )
                 if not save_bowtie_raw:
                     genome_raw = None
                 genome_raw_text = genome_raw
@@ -527,7 +558,8 @@ def design_hcr_probes(
                 mask_strings.append(gstr)
                 mask_kinds.append("B")
                 run_info["masks"].append(bowtie_mask_record("B", species, idx_dir))
-                print(f"Genome masking: {sum(gmask)} positions masked")
+                print(f"{genome_mask_label(genome_count_all, genome_tiers)}: "
+                      f"{sum(gmask)} positions masked")
             except Exception as e:
                 run_info["masks"].append(bowtie_mask_record("B", species, idx_dir, error=e))
                 print(f"Warning: Genome masking failed: {e}")

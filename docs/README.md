@@ -25,15 +25,13 @@ When a plan ships, move it from `plans/` to `history/` and give it a status line
 | File | Contents |
 |-|-|
 | [known-issues.md](issues/known-issues.md) | Reported issues left unfixed, with origin and suggested fix |
-| [genome-mask-hit-counting.md](issues/genome-mask-hit-counting.md) | Open decision: how bowtie genome hits are counted |
+| [genome-mask-hit-counting.md](issues/genome-mask-hit-counting.md) | How bowtie genome hits are counted: analysis and evidence (resolved in 0.2.5) |
 
 ## plans/
 
 | File | Contents |
 |-|-|
 | [backlog.md](plans/backlog.md) | Unbuilt ideas: probe structure and dimers, per-length ΔG, HCR extensions, app items |
-| [plan_genome-mask-hit-bowtie-k.md](plans/plan_genome-mask-hit-bowtie-k.md) | Restore legacy `-k 1` genome-mask counting as the default; add an opt-in count-all mode with custom thresholds |
-
 ## history/
 
 | File | Contents |
@@ -43,6 +41,7 @@ When a plan ships, move it from `plans/` to `history/` and give it a status line
 | [hcr-designer.md](history/hcr-designer.md) | HCR v3 split-initiator designer |
 | [hcr-designer-review.md](history/hcr-designer-review.md) | Decisions from reviewing the HCR plan |
 | [isoform-explorer.md](history/isoform-explorer.md) | Isoform Explorer tab |
+| [genome-mask-count-all.md](history/genome-mask-count-all.md) | Genome mask: legacy `-k 1` counting restored as the default; opt-in count-all mode with custom thresholds (0.2.5) |
 | [devlog-2026-02.md](history/devlog-2026-02.md) | Early setup and development notes (Feb 2026) |
 
 Code that used to live here: the Isoform Explorer data-build scripts are in [`scripts/isoform_explorer/`](../scripts/isoform_explorer/); the upstream R HCR script is in [`legacy/hcr_r/`](../legacy/hcr_r/).

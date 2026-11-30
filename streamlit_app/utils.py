@@ -366,6 +366,8 @@ def run_design(
     di_threshold: int = 3,
     input_name: Optional[str] = None,
     repeatmask_name: Optional[str] = None,
+    genome_count_all: bool = False,
+    genome_thresholds: Optional[Tuple[int, int, int]] = None,
 ) -> DesignRunResult:
     """Run probe design, replicating the CLI orchestration logic.
 
@@ -412,6 +414,8 @@ def run_design(
                 mixed_lengths=mixed_lengths,
                 hp_threshold=hp_threshold,
                 di_threshold=di_threshold,
+                genome_count_all=genome_count_all,
+                genome_thresholds=genome_thresholds,
             )
         _label_run_info(result, input_name, repeatmask_mode, repeatmask_name)
 
@@ -527,6 +531,8 @@ def run_batch(
             di_threshold=params.get("di_threshold", 3),
             input_name=(input_names or {}).get(fasta_path),
             repeatmask_name=params.get("repeatmask_name"),
+            genome_count_all=params.get("genome_count_all", False),
+            genome_thresholds=params.get("genome_thresholds"),
         )
 
         if run_result.result is not None and run_result.result.probes:
@@ -683,6 +689,8 @@ def run_hcr_design(
     save_bowtie_raw: bool = False,
     input_name: Optional[str] = None,
     repeatmask_name: Optional[str] = None,
+    genome_count_all: bool = False,
+    genome_thresholds: Optional[Tuple[int, int, int]] = None,
 ) -> HCRDesignRunResult:
     """Run HCR probe design with stdout capture and error handling.
 
@@ -724,6 +732,8 @@ def run_hcr_design(
                 resolve_spacer=resolve_spacer,
                 output_name=output_name,
                 save_bowtie_raw=save_bowtie_raw,
+                genome_count_all=genome_count_all,
+                genome_thresholds=genome_thresholds,
             )
         _label_run_info(result, input_name, repeatmask_mode, repeatmask_name)
 
@@ -826,6 +836,8 @@ def run_hcr_batch(
             save_bowtie_raw=params.get("save_bowtie_raw", False),
             input_name=(input_names or {}).get(fasta_path),
             repeatmask_name=params.get("repeatmask_name"),
+            genome_count_all=params.get("genome_count_all", False),
+            genome_thresholds=params.get("genome_thresholds"),
         )
 
         if run_result.result is not None and run_result.result.pairs:
