@@ -32,6 +32,7 @@ When a plan ships, move it from `plans/` to `history/` and give it a status line
 | File | Contents |
 |-|-|
 | [backlog.md](plans/backlog.md) | Unbuilt ideas: probe structure and dimers, per-length ΔG, HCR extensions, app items |
+| [plan_genome-mask-hit-bowtie-k.md](plans/plan_genome-mask-hit-bowtie-k.md) | Restore legacy `-k 1` genome-mask counting as the default; add an opt-in count-all mode with custom thresholds |
 
 ## history/
 

@@ -52,15 +52,38 @@ The "+ strand" of an assembly is a convention. Counting only the + strand theref
 
 For each method, the design used the regression-test settings: pseudogene and genome masks on, `spacer_length=2`, and the L mask off (`hp/di = 10`). The mouseMITF and CDKN1A designs also used their repeat-mask files. The references are the MATLAB `findprobesLocal` outputs in `tests/regression/`, which were made with the genome mask on (its default).
 
-| Gene (length) | Genome-masked positions: legacy / current / all copies | Probes shared with MATLAB reference: legacy / current / all copies |
+| Gene (length) | Genome-masked positions: legacy / current / all (same thr) / all (2× thr) | Probes shared with MATLAB reference: legacy / current / all (same thr) / all (2× thr) |
 |-|-|-|
-| KRT19_withUTRs (1391 nt) | 71 / 73 / 197 | **6/6** / 6/6 / 5/6 |
-| mouseMITF (4800 nt) | 631 / 662 / 1292 | **24/24** / 24/24 / 22/24 |
-| CDKN1A (2118 nt) | 302 / 307 / 446 | **32/32** / 27/32 / 24/32 (30 probes found) |
+| KRT19_withUTRs (1391 nt) | 71 / 73 / 197 / 72 | **6/6** / 6/6 / 5/6 / 6/6 |
+| mouseMITF (4800 nt) | 631 / 662 / 1292 / 673 | **24/24** / 24/24 / 22/24 / 24/24 |
+| CDKN1A (2118 nt) | 302 / 307 / 446 / 347 | **32/32** / 27/32 / 24/32 (30 probes found) / 27/32 |
 
 - The legacy count reproduces all three references exactly.
 - The current code drifts on CDKN1A. The regression test for CDKN1A uses the genome-mask-*off* reference, so this drift was never caught.
 - Counting all copies with the unchanged thresholds masks 1.5–2.8× more positions and changes probes in all three genes. In effect it halves every threshold.
+- Counting all copies with doubled thresholds (`8000 / 1000 / 40`) closely tracks legacy's masking rate and matches KRT19 (`6/6`) and mouseMITF (`24/24`), while still shifting 5 probes on CDKN1A (`27/32`, 32 probes found).
+
+### Per-tier threshold crossings and borderline examples
+
+Number of n-mer start positions exceeding each tier's threshold (and `+` vs `−` disagreements between legacy and current):
+
+| Gene | Tier | Legacy (`+`) | Current (`−`) | All (same thr) | All (2× thr) | Legacy vs Current disagreements |
+|-|-|-|-|-|-|-|
+| CDKN1A | 12 / 14 / 16-mer | 10 / 10 / 49 | 10 / 11 / 48 | 40 / 33 / 100 | 10 / 10 / 53 | 0 / 1 (`−`) / 10 (`+`) & 9 (`−`) |
+| KRT19_withUTRs | 12 / 14 / 16-mer | 2 / 2 / 4 | 2 / 2 / 6 | 7 / 2 / 24 | 2 / 2 / 5 | 0 / 0 / 2 (`−`) |
+| mouseMITF | 12 / 14 / 16-mer | 80 / 70 / 152 | 80 / 72 / 152 | 171 / 139 / 278 | 81 / 71 / 153 | 1 (`+`) & 1 (`−`) / 2 (`−`) / 17 (`+`) & 17 (`−`) |
+
+Sample CDKN1A positions where legacy (`+`) and current (`−`) disagree on crossing the threshold (`> 500` for 14-mers, `> 20` for 16-mers):
+
+| Tier | Pos | n-mer | Legacy (`+`) | Current (`−`) | Total (`+` & `−`) | Legacy (A) | Current (D) | All, same (B) | All, 2× (C) |
+|-|-|-|-|-|-|-|-|-|-|
+| 14-mer | 812 | `ATTTTTATTTTATG` | 477 | 505 | 982 | — | MASK | MASK | — |
+| 16-mer | 680 | `ATTATTTGTGTTTTAA` | 23 | 12 | 35 | MASK | — | MASK | — |
+| 16-mer | 730 | `CCCCTGCCCCCCAGCC` | 23 | 20 | 43 | MASK | — | MASK | MASK |
+| 16-mer | 857 | `TCTCCTTTTCCTCTCT` | 24 | 18 | 42 | MASK | — | MASK | MASK |
+| 16-mer | 457 | `TCAGGGGAGCAGGCTG` | 18 | 23 | 41 | — | MASK | MASK | MASK |
+| 16-mer | 681 | `TTATTTGTGTTTTAAT` | 20 | 23 | 43 | — | MASK | MASK | MASK |
+| 16-mer | 686 | `TGTGTTTTAATTTAAA` | 20 | 21 | 41 | — | MASK | MASK | MASK |
 
 ## Why the port changed `-k`
 
@@ -88,7 +111,7 @@ They are unchanged from legacy (`findprobesHD.m`, `findprobesLocal.m`, `find_pro
 |-|-|-|-|-|
 | **A. Restore legacy** | `-k 1` for the genome tiers, keep column 7 + 1 | identical (verified 3/3) | + strand copies, about half the total; same stringency as all historical designs | smallest change; faster |
 | **B. Count all copies, same thresholds** | count lines with `-k 5000/1000/100` | changes (5/6, 22/24, 24/32) | true copy number, but about 2× stricter than any historical design | changes outputs; thresholds not validated at this stringency |
-| **C. Count all copies, doubled thresholds** | count lines; thresholds 8000/1000/40, with `-k` above each | not verified; expected close to legacy | true copy number at about legacy stringency, strand-independent by construction | new thresholds need validation; 12-mer pass needs `-k` > 8000 (slower) |
+| **C. Count all copies, doubled thresholds** | count lines; thresholds 8000/1000/40, with `-k` above each | 6/6, 24/24, 27/32 (32 probes found) | true copy number at about legacy stringency, strand-independent by construction | new thresholds need validation; 12-mer pass needs `-k` > 8000 (slower) |
 | D. Keep current | none | drifts (27/32 on CDKN1A) | − strand copies; matches neither legacy nor the truth | not recommended |
 
 ### Recommendation
@@ -108,4 +131,4 @@ printf '>0\nATCGGATATTTAGGGG\n' | bowtie -f -v 0 -k 1   --quiet -x bowtie_indexe
 printf '>0\nATCGGATATTTAGGGG\n' | bowtie -f -v 0 -k 100 --quiet -x bowtie_indexes/drosophila - | cut -f2 | sort | uniq -c
 ```
 
-The per-gene tables above came from a script that runs each tier with `-k 1` and `-k N`, derives the three counts, and re-runs `design_probes()` with each count patched into `masking.run_bowtie` (2026-11-26, bowtie 1.3 from the `probedesign` env).
+The per-gene tables above came from scripts that run each tier with `-k 1`, `-k 5000/1000/100`, and `-k 9000/1500/100` (for Option C), derive the four counts, and re-run `design_probes()` with each mask patched into `masking.genome_mask` (2026-11-26 and 2026-11-27, bowtie 1.3 from the `probedesign` env).
