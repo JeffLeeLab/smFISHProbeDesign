@@ -251,7 +251,8 @@ def sequence_to_nmers(seq: str, mer_length: int) -> str:
         mer_length: Length of each substring
 
     Returns:
-        FASTA-formatted string with each n-mer as a separate entry
+        FASTA-formatted string with each n-mer as a separate entry, every
+        line newline-terminated ("" if there are no n-mers)
     """
     lines = []
     for i in range(len(seq) - mer_length + 1):
@@ -260,7 +261,10 @@ def sequence_to_nmers(seq: str, mer_length: int) -> str:
             continue
         lines.append(f">{i}")
         lines.append(nmer)
-    return "\n".join(lines)
+    # Terminate the last read too, as legacy to_substrings did: without the
+    # final newline bowtie 1.3.1 drops the read's last base and aligns an
+    # (n-1)-mer
+    return "".join(line + "\n" for line in lines)
 
 
 def run_bowtie(

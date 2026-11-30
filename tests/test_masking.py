@@ -34,6 +34,13 @@ def test_nmers_skip_junction_marker():
     assert _nmer_ids(fasta)[0] == 1 and 9 not in _nmer_ids(fasta)
 
 
+def test_nmers_end_with_newline():
+    # Bowtie 1.3.1 drops the last base of a final read that has no newline
+    fasta = sequence_to_nmers("acgtacgt", 4)
+    assert fasta.endswith("acgt\n")
+    assert sequence_to_nmers("acg", 4) == ""
+
+
 def test_nmers_keep_n():
     # N-containing n-mers are still sent; with -v 0 bowtie never aligns them
     fasta = sequence_to_nmers("acgtnacgt", 4)
@@ -70,6 +77,20 @@ def test_junction_gives_no_spurious_hits(toy_index):
     # spanning it were cut to short reads that aligned and masked the end of
     # entry 1 and the start of entry 2
     assert not any(hits[:junction + 1])
+
+
+def test_last_nmer_is_aligned_at_full_length(toy_index):
+    # The last 16-mer differs from the index's 16-mer only in its final base.
+    # Without a trailing newline bowtie read it as the 15-mer prefix, which
+    # aligns, and reported a hit for a 16-mer that is not in the index
+    seq = "acacacacac" + "ggcatcgatcgatgcg"
+    hits, _ = run_bowtie(seq, mer_length=16, database="toy", index_dir=toy_index)
+    assert not any(hits)
+
+    # Positive control: the real 16-mer in last position is still found
+    seq = "acacacacac" + "ggcatcgatcgatgca"
+    hits, _ = run_bowtie(seq, mer_length=16, database="toy", index_dir=toy_index)
+    assert hits[len(seq) - 16] == 1 and sum(hits) == 1
 
 
 # ── Genome-mask counting: legacy (-k 1) vs count-all ─────────────────────────
