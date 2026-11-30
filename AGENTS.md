@@ -18,7 +18,7 @@ streamlit run streamlit_app/app.py      # web app
 probedesign design input.fa --probes 48             # smFISH
 probedesign hcrdesign input.fa --pairs 30 -a B1     # HCR
 probedesign idtplate a_oligos.txt b_HCR_oligos.txt  # IDT 96-well plate order (.xlsx)
-python -m pytest tests/                 # HCR unit, smFISH regression, run-header, IDT plate tests
+python -m pytest tests/                 # HCR unit, smFISH regression, run-header, IDT plate, analyze tests
 ```
 
 The app pages put `src/` on `sys.path` themselves; the `probedesign` CLI needs the package installed (`pip install -e .`).
@@ -41,13 +41,14 @@ legacy/                     Archived upstream MATLAB / Python 2 / R code — ign
 
 | File | Purpose |
 |-|-|
-| `cli.py` | Click CLI: `design` (smFISH), `hcrdesign` (HCR pairs), `analyze` (ΔG profile), `idtplate` (IDT plate order) |
+| `cli.py` | Click CLI: `design` (smFISH), `hcrdesign` (HCR pairs), `analyze` (ΔG stats + terminal plot), `idtplate` (IDT plate order) |
 | `core.py` | smFISH pipeline `design_probes()`: badness, masks, fixed- and mixed-length DP |
 | `hcr.py` | HCR pipeline `design_hcr_probes()`: pair badness, pair DP, initiator attachment |
 | `masking.py` | Bowtie pseudogene/genome masks, RepeatMasker, low-complexity checks |
 | `thermodynamics.py` | ΔG / Tm (Sugimoto 1995 RNA-DNA; 0.33 M salt, 50 µM primer) |
 | `output.py`, `hcr_output.py` | smFISH / HCR output files |
 | `idt.py` | IDT 96-well plate order: parse oligo files, pack sets onto plates, write `.xlsx` (openpyxl, imported lazily) |
+| `analyze.py` | `analyze`: per-position ΔG profile, summary stats, text plot of ΔG vs start position |
 | `provenance.py` | `run_info` → `#` run header and equivalent CLI command for `_seq.txt` / `_HCR_seq.txt` |
 | `sequence.py`, `fasta.py` | Sequence utilities; FASTA I/O (multi-entry joined with `>` junction markers) |
 
@@ -137,6 +138,7 @@ python -m pytest tests/
   - KRT19, mouseMITF and CDKN1A with pseudogene and genome masks (legacy default), plus count-all runs. These skip if bowtie or the indices are missing.
 - `test_idt.py`: IDT plate gene labels, parsing, packing, sheet/file names, `.xlsx` round trip, `idtplate` CLI.
 - `test_masking.py`: bowtie n-mers skip `>` junction markers; every read sent to bowtie ends in a newline (the last n-mer aligns at full length); legacy vs count-all counting and threshold validation (toy index built in the test; skips without bowtie).
+- `test_analyze.py`: `analyze` ΔG profile, stats, plot fits width/height, CLI options.
 - `test_sequence.py`: sequence cleaning (U → T, ambiguity → N) and its effect on designs.
 - `test_app_utils.py`: app helpers: pasted-FASTA validation, batch name de-duplication, HCR batch ZIP contents; genome count-all options reach the design functions.
 - `test_app_pages.py`: smFISH and HCR page sidebars (Streamlit `AppTest`): widget values survive mask toggles, the sidebar layout stays fixed so expanders keep their state, and the values sent to the backend.

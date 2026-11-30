@@ -600,45 +600,89 @@ def hcrdesign(
 @click.option(
     '-l', '--oligo-length',
     default=20,
-    type=int,
-    help='Length of oligonucleotide to analyze (default: 20)'
+    type=click.IntRange(5, 100),
+    help='Length of oligonucleotide to analyze (default: 20; use 25 for HCR halves)'
 )
-def analyze(input_file: str, oligo_length: int):
-    """Analyze a sequence for probe design feasibility.
+@click.option(
+    '-g', '--target-gibbs',
+    default=-23.0,
+    type=float,
+    help='Target Gibbs free energy in kcal/mol, drawn on the plot (default: -23)'
+)
+@click.option(
+    '--allowable-gibbs',
+    default='-26,-20',
+    type=str,
+    help='Allowable Gibbs FE range as min,max (default: -26,-20)'
+)
+@click.option(
+    '--width',
+    default=None,
+    type=click.IntRange(20, 1000),
+    help='Plot width in characters (default: terminal width)'
+)
+@click.option(
+    '--height',
+    default=20,
+    type=click.IntRange(5, 200),
+    help='Plot height in rows (default: 20)'
+)
+@click.option(
+    '--no-plot',
+    is_flag=True,
+    help='Print the summary statistics only'
+)
+def analyze(input_file: str, oligo_length: int, target_gibbs: float,
+            allowable_gibbs: str, width: Optional[int], height: int,
+            no_plot: bool):
+    """Show the ΔG profile of a sequence before designing probes.
 
-    Shows the distribution of Gibbs free energies across the sequence.
+    Prints summary statistics of the RNA-DNA ΔG of every oligo start
+    position, how many fall inside the allowable range, and a plot of ΔG
+    against start position.
+
+    \b
+    Examples:
+        probedesign analyze input.fa
+        probedesign analyze input.fa -l 25 -g -31 --allowable-gibbs -35,-27
     """
+    import shutil
+    from .analyze import format_summary, gibbs_profile, render_plot, summarize
     from .fasta import read_fasta, sequences_to_single_string
-    from .sequence import clean_sequence, has_invalid_chars
-    from .thermodynamics import gibbs_rna_dna
+    from .sequence import clean_sequence
+
+    try:
+        min_gibbs, max_gibbs = map(float, allowable_gibbs.split(','))
+    except ValueError:
+        raise click.BadParameter(
+            f"use min,max (e.g. -26,-20), got {allowable_gibbs!r}",
+            param_hint='--allowable-gibbs',
+        )
+    if min_gibbs > max_gibbs:
+        min_gibbs, max_gibbs = max_gibbs, min_gibbs
+    allowable = (min_gibbs, max_gibbs)
 
     headers, seqs = read_fasta(input_file)
     seq = clean_sequence(sequences_to_single_string(seqs))
 
+    click.echo(f"Input: {Path(input_file).name}")
     click.echo(f"Sequence length: {len(seq)}")
-    click.echo(f"Analyzing with oligo length: {oligo_length}")
+    click.echo(f"Oligo length: {oligo_length}")
+    if len(seq) < oligo_length:
+        raise click.ClickException(
+            f"sequence ({len(seq)} nt) is shorter than the oligo length"
+        )
 
-    gibbs_values = []
-    invalid_count = 0
+    values = gibbs_profile(seq, oligo_length)
+    click.echo()
+    click.echo(format_summary(summarize(values, allowable), allowable))
 
-    for i in range(len(seq) - oligo_length + 1):
-        oligo = seq[i:i + oligo_length]
-        if has_invalid_chars(oligo):
-            invalid_count += 1
-        else:
-            try:
-                gibbs_values.append(gibbs_rna_dna(oligo))
-            except KeyError:
-                invalid_count += 1
-
-    if gibbs_values:
-        click.echo(f"\nGibbs FE distribution:")
-        click.echo(f"  Min: {min(gibbs_values):.2f} kcal/mol")
-        click.echo(f"  Max: {max(gibbs_values):.2f} kcal/mol")
-        click.echo(f"  Mean: {sum(gibbs_values)/len(gibbs_values):.2f} kcal/mol")
-
-    click.echo(f"\nValid positions: {len(gibbs_values)}")
-    click.echo(f"Invalid positions: {invalid_count}")
+    if not no_plot:
+        if width is None:
+            width = shutil.get_terminal_size((100, 24)).columns
+        click.echo()
+        click.echo(render_plot(values, allowable, target_gibbs,
+                               width=width, height=height))
 
 
 @main.command()

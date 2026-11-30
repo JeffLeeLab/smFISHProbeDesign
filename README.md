@@ -342,16 +342,26 @@ Note that `-s` means `--species` here but `--spacer-length` in `design`.
 
 ### `probedesign analyze`
 
-Check the Gibbs FE distribution of a sequence before designing probes — useful for choosing
-appropriate `--target-gibbs` and `--allowable-gibbs` values.
+Check the ΔG profile of a sequence before designing probes. This helps you choose `--target-gibbs` and `--allowable-gibbs`, and shows which regions of the transcript can be targeted. It prints:
+
+- summary statistics (min, max, mean, median, SD) of the RNA-DNA ΔG of the oligo at every start position;
+- how many start positions are in the allowable range, too strong or too weak;
+- a terminal plot of ΔG (y) against oligo start position (x). Each column covers one or more start positions: `│` spans their min to max ΔG and `●` marks the mean. Dashed lines mark the allowable range, a dotted line marks the target, and `×` marks stretches with no valid oligo (N's or FASTA junctions). In a colour terminal, points in range are green and points outside it red.
 
 ```
 Usage: probedesign analyze [OPTIONS] INPUT_FILE
 
 Options:
-  -l, --oligo-length INTEGER  Length of oligonucleotide to analyze  [default: 20]
-  --help                      Show this message and exit.
+  -l, --oligo-length INTEGER RANGE
+                                  Length of oligonucleotide to analyze (default: 20; use 25 for HCR halves)
+  -g, --target-gibbs FLOAT        Target Gibbs free energy in kcal/mol, drawn on the plot (default: -23)
+  --allowable-gibbs TEXT          Allowable Gibbs FE range as min,max (default: -26,-20)
+  --width INTEGER RANGE           Plot width in characters (default: terminal width)
+  --height INTEGER RANGE          Plot height in rows (default: 20)
+  --no-plot                       Print the summary statistics only
 ```
+
+For HCR, analyze each 25-nt half against the HCR range: `probedesign analyze input.fa -l 25 -g -31 --allowable-gibbs -35,-27`. Masks (bowtie, low-complexity) are not applied.
 
 ### `probedesign idtplate`
 
@@ -371,7 +381,7 @@ Options:
 ### Examples
 
 ```bash
-# Check Gibbs FE distribution before designing
+# Check the ΔG profile (stats + terminal plot) before designing
 probedesign analyze input.fa
 
 # Basic: 32 probes, no masking
