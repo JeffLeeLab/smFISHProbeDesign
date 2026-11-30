@@ -338,9 +338,10 @@ fi
 # ── Test C: CDKN1A_32 (no bowtie indices needed) ─────────────────────────────
 echo -n "  [C] probe design — CDKN1A_32 (32 probes, 100% match expected) … "
 TMPDIR_C=$(mktemp -d)
-# Reference predates the low-complexity (L) filter; thresholds of 10 disable it
+# Reference predates the low-complexity (L) filter; thresholds of 10 disable it.
+# Reference was designed with spacer 2 (the default is now 3).
 run_in_env probedesign design tests/regression/CDKN1A_32/CDKN1A.fa \
-    --probes 32 \
+    --probes 32 --spacer-length 2 \
     --repeatmask-file tests/regression/CDKN1A_32/CDKN1A_repeatmasked.fa \
     --hp-threshold 10 --di-threshold 10 \
     -o "$TMPDIR_C/test" --quiet 2>/dev/null
@@ -404,9 +405,10 @@ if ! $SKIP_GENOME; then
     # ── Test G: KRT19 with full masking ───────────────────────────────────────
     echo -n "  [G] probe design — KRT19 (6 probes, pseudogene+genome mask, 100% match) … "
     TMPDIR_G=$(mktemp -d)
-    # Reference predates the low-complexity (L) filter; thresholds of 10 disable it
+    # Reference predates the low-complexity (L) filter; thresholds of 10 disable it.
+    # Reference was designed with spacer 2 (the default is now 3).
     if run_in_env probedesign design tests/regression/KRT19_withUTRs/KRT19_withUTRs.fa \
-            --probes 32 --pseudogene-mask --genome-mask \
+            --probes 32 --spacer-length 2 --pseudogene-mask --genome-mask \
             --index-dir "$INDEX_DIR" \
             --hp-threshold 10 --di-threshold 10 \
             -o "$TMPDIR_G/test" --quiet 2>/dev/null; then
@@ -428,6 +430,38 @@ if ! $SKIP_GENOME; then
         echo -e "${RED}FAIL (command error)${NC}"; ((FAIL++)) || true
     fi
     rm -rf "$TMPDIR_G"
+
+    # ── Test H: CDKN1A_32 with full masking ───────────────────────────────────
+    # Guards the genome-mask hit counting (bowtie -k 1, as in the legacy code):
+    # other counting rules still pass Test G but match only ~27/32 here.
+    echo -n "  [H] probe design — CDKN1A_32 (32 probes, pseudogene+genome mask, 100% match) … "
+    TMPDIR_H=$(mktemp -d)
+    # Reference predates the low-complexity (L) filter; thresholds of 10 disable it.
+    # Reference was designed with spacer 2 (the default is now 3).
+    if run_in_env probedesign design tests/regression/CDKN1A_32/CDKN1A.fa \
+            --probes 32 --spacer-length 2 --pseudogene-mask --genome-mask \
+            --index-dir "$INDEX_DIR" \
+            --repeatmask-file tests/regression/CDKN1A_32/CDKN1A_repeatmasked.fa \
+            --hp-threshold 10 --di-threshold 10 \
+            -o "$TMPDIR_H/test" --quiet 2>/dev/null; then
+
+        H_COUNT=$(wc -l < "$TMPDIR_H/test_oligos.txt" | tr -d ' ')
+        if [ "$H_COUNT" -eq 32 ]; then
+            awk -F'\t' '{print $(NF-1)}' "$TMPDIR_H/test_oligos.txt" | sort > "$TMPDIR_H/actual.txt"
+            awk -F'\t' '{print $(NF-1)}' tests/regression/CDKN1A_32/CDKN1A_32_oligos.txt | sort > "$TMPDIR_H/expected.txt"
+            if diff -q "$TMPDIR_H/actual.txt" "$TMPDIR_H/expected.txt" >/dev/null 2>&1; then
+                echo -e "${GREEN}PASS (32/32 match)${NC}"; ((PASS++)) || true
+            else
+                MATCH=$(comm -12 "$TMPDIR_H/actual.txt" "$TMPDIR_H/expected.txt" | wc -l | tr -d ' ')
+                echo -e "${RED}FAIL (${MATCH}/32 match)${NC}"; ((FAIL++)) || true
+            fi
+        else
+            echo -e "${RED}FAIL (expected 32 probes, got ${H_COUNT})${NC}"; ((FAIL++)) || true
+        fi
+    else
+        echo -e "${RED}FAIL (command error)${NC}"; ((FAIL++)) || true
+    fi
+    rm -rf "$TMPDIR_H"
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────

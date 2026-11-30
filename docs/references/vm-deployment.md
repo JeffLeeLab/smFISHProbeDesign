@@ -156,7 +156,7 @@ If your SSH connection drops, simply SSH back in and run `screen -r probedesign_
    - `humanPseudo`, `mousePseudo`, `drosophilaPseudo`
 4. **Download genome indices** from AWS (~6.7 GB, ~12–30 min depending on network)
    - Human GRCh38 (~3.5 GB), Mouse mm10 (~3.1 GB), Drosophila BDGP6 (~176 MB)
-5. **Run validation tests** (7 checks)
+5. **Run validation tests** (8 checks)
 
 **If you only need pseudogene masking** (skip the 6.7 GB genome download):
 
@@ -169,7 +169,7 @@ You can always re-run `./setup_all.sh` later — it skips already-completed step
 **Expected output** (all tests pass):
 
 ```
-Tests: 7/7 passed
+Tests: 8/8 passed
 All checks passed!
 ```
 
@@ -584,7 +584,7 @@ git pull origin master
 sudo systemctl restart probedesign
 ```
 
-The setup script updates the env from `environment.yml`, reinstalls the package (`pip install -e .`) and reinstalls TransQuant at its pinned tag, which an env update alone doesn't reliably do. It skips indices that are already built and ends with its quick checks. `--skip-genome` skips only the genome download and the genome checks: the indices are already in place, and the genome-mask check needs ~3.5 GB of RAM, which would compete with the running app. It takes a few minutes; run it inside `screen` (Step 5) if your connection might drop.
+The setup script updates the env from `environment.yml`, reinstalls the package (`pip install -e .`) and reinstalls TransQuant at its pinned tag, which an env update alone doesn't reliably do. It skips indices that are already built and ends with its quick checks. `--skip-genome` skips only the genome download and the genome checks: the indices are already in place, and the genome-mask checks (KRT19, and CDKN1A with both masks) need ~3.5 GB of RAM, which would compete with the running app. It takes a few minutes; run it inside `screen` (Step 5) if your connection might drop.
 
 **3. Check the app came back:**
 

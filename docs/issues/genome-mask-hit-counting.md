@@ -1,6 +1,6 @@
 # Genome mask: how bowtie hits are counted
 
-Status: **resolved in version 0.2.5 (2026-11-30).** Option A (restore legacy) is the default, and an opt-in count-all mode implements Option C with customizable thresholds. The analysis below is kept as written; "current code" and "current" in it mean version 0.2.0, the version before the fix.
+Status: **resolved in version 0.2.5 (2026-11-30, commit `3fd8b93`).** Option A (restore legacy) is the default, and an opt-in count-all mode implements Option C with customizable thresholds. The analysis below is kept as written; "current code" and "current" in it mean version 0.2.0, the version before the fix.
 
 **What shipped.** Default genome masking runs bowtie with `-k 1` and `column 7 + 1`, with fixed thresholds 4000 / 500 / 20, and reproduces all three MATLAB references (a genome-mask-on CDKN1A regression test, 32/32, now guards this). `--genome-count-all` counts hits (alignments) on both strands with `-k = threshold + 1` and default thresholds 8000 / 1000 / 40; `--genome-thresholds t12,t14,t16` sets custom values (0 to 100,000 each, count-all only). Both are available in the API, the `design` and `hcrdesign` CLI commands and the Streamlit smFISH and HCR pages, and the mode is recorded in the `# genome counting:` header line. See [algorithm.md](../references/algorithm.md) §6C and the [plan](../history/genome-mask-count-all.md).
 

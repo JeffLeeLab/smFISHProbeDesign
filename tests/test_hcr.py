@@ -768,58 +768,63 @@ class TestCLI:
         assert calls[0]["genome_count_all"] is True
         assert calls[0]["genome_thresholds"] == expected
 
-    # ── genome-mask option validation ──
+    # ── summary lists the raw bowtie files ──
 
-    EIF1_FA = _repo_root / "tests" / "regression" / "EIF1_CDS_HCR" / "EIF1_Exons.fasta"
-
-    @staticmethod
-    def _fail_if_called(*args, **kwargs):
-        raise AssertionError("must not be called for invalid genome-mask options")
-
-    @pytest.mark.parametrize("args,option", [
-        (["--genome-count-all"], "--genome-count-all"),
-        (["--genome-mask", "--genome-thresholds", "8000,1000,40"], "--genome-thresholds"),
-        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000"], "--genome-thresholds"),
-        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,foo,40"], "--genome-thresholds"),
-        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,-1,40"], "--genome-thresholds"),
-        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "100001,1000,40"], "--genome-thresholds"),
+    @pytest.mark.parametrize("pseudo_raw,genome_raw", [
+        (None, None),
+        ("pseudo raw\n", None),
+        (None, "genome raw\n"),
+        ("pseudo raw\n", "genome raw\n"),
+        ("", ""),  # empty text is still written (the condition is `is not None`)
     ])
-    def test_rejects_bad_genome_options(self, args, option, monkeypatch, tmp_path):
-        """Usage error (exit 2) naming the option, before the design runs."""
-        import probedesign.hcr as hcr
-        # hcrdesign imports design_hcr_probes from .hcr at call time
-        monkeypatch.setattr(hcr, "design_hcr_probes", self._fail_if_called)
-        result = CliRunner().invoke(main, [
-            "hcrdesign", str(self.EIF1_FA), "-o", str(tmp_path / "x"), "--quiet", *args,
-        ])
-        assert result.exit_code == 2, f"{result.output}\n{result.exception!r}"
-        assert option in result.output
-
-    @pytest.mark.parametrize("args,expected", [
-        (["--genome-mask", "--genome-count-all"], None),
-        (["--genome-mask", "--genome-count-all", "--genome-thresholds", "8000,1000,30"], (8000, 1000, 30)),
-    ])
-    def test_passes_genome_options(self, args, expected, monkeypatch, tmp_path):
-        """Valid options reach design_hcr_probes() as genome_count_all=True and the parsed tuple."""
+    def test_summary_lists_raw_bowtie_files(self, pseudo_raw, genome_raw, monkeypatch, tmp_path):
+        """The 'Output files' summary names exactly the raw files that were written."""
         import probedesign.hcr as hcr
         real = hcr.design_hcr_probes
-        calls = []
 
-        def recorder(**kwargs):
-            calls.append(dict(kwargs))
-            # Real design without bowtie, so the command can write its files
-            kwargs.update(genome_mask=False, genome_count_all=False, genome_thresholds=None)
-            return real(**kwargs)
+        def with_raw(**kwargs):
+            result = real(**kwargs)  # no masks requested, so no bowtie needed
+            result.bowtie_pseudogene_raw = pseudo_raw
+            result.bowtie_genome_raw = genome_raw
+            return result
 
-        monkeypatch.setattr(hcr, "design_hcr_probes", recorder)
+        monkeypatch.setattr(hcr, "design_hcr_probes", with_raw)
+        prefix = tmp_path / "x"
         result = CliRunner().invoke(main, [
-            "hcrdesign", str(self.EIF1_FA), "-p", "3", "-o", str(tmp_path / "x"), "--quiet", *args,
+            "hcrdesign", str(self.EIF1_FA), "-p", "3", "-o", str(prefix),
         ])
         assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
-        assert len(calls) == 1
-        assert calls[0]["genome_mask"] is True
-        assert calls[0]["genome_count_all"] is True
-        assert calls[0]["genome_thresholds"] == expected
+
+        summary = result.output.split("Output files:")[1].split("Probe pairs:")[0]
+        listed = {line.strip() for line in summary.splitlines() if line.strip()}
+        expected = {f"{prefix}_HCR_oligos.txt", f"{prefix}_HCR_seq.txt", f"{prefix}_HCR_hits.txt"}
+        if pseudo_raw is not None:
+            expected.add(f"{prefix}_HCR_bowtie_pseudogene_raw.txt")
+        if genome_raw is not None:
+            expected.add(f"{prefix}_HCR_bowtie_genome_raw.txt")
+        assert listed == expected
+        written = {str(p) for p in tmp_path.iterdir()}
+        assert written == expected
+
+    def test_quiet_omits_summary(self, monkeypatch, tmp_path):
+        """--quiet prints no file list, but the raw files are still written."""
+        import probedesign.hcr as hcr
+        real = hcr.design_hcr_probes
+
+        def with_raw(**kwargs):
+            result = real(**kwargs)
+            result.bowtie_pseudogene_raw = "pseudo raw\n"
+            result.bowtie_genome_raw = "genome raw\n"
+            return result
+
+        monkeypatch.setattr(hcr, "design_hcr_probes", with_raw)
+        result = CliRunner().invoke(main, [
+            "hcrdesign", str(self.EIF1_FA), "-p", "3", "-o", str(tmp_path / "x"), "--quiet",
+        ])
+        assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+        assert "_raw.txt" not in result.output
+        assert (tmp_path / "x_HCR_bowtie_pseudogene_raw.txt").exists()
+        assert (tmp_path / "x_HCR_bowtie_genome_raw.txt").exists()
 
 
 if __name__ == "__main__":

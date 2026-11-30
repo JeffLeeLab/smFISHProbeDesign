@@ -16,8 +16,8 @@ ProbeDesign creates oligonucleotide probes for smFISH and HCR v3 split-initiator
 ## Development Status
 
 **Completed** 
-- ✅ Create streamlit GUI application
-- ✅ Batch mode for CLI and GUI
+- ✅ Create Streamlit web app (GUI)
+- ✅ Batch mode in the web app and on the command line (CLI)
 - ✅ Implement homopolymer/dinucleotide filter
 - ✅ Implement automated mixed-length probe design compatible with dynamic programming
 - ✅ Allow bowtie result output
@@ -53,17 +53,17 @@ ProbeDesign creates oligonucleotide probes for smFISH and HCR v3 split-initiator
 # 1. Install a package manager (mamba or conda)
 #    See Section 2 for details
 
-# 2. Clone and set up
-git clone https://github.com/JeffLeeLab/smFISHProbeDesign.git
+# 2. Download the tool and run setup
+git clone https://github.com/JeffLeeLab/smFISHProbeDesign.git   # download ("clone") the tool
 cd smFISHProbeDesign
-chmod +x setup_all.sh
+chmod +x setup_all.sh    # allow the setup script to run
 ./setup_all.sh          # ~18 min first run (downloads genome indices)
 
 # 3. Launch the web app
 mamba activate probedesign   # or: conda activate probedesign
 streamlit run streamlit_app/app.py
 
-# 4. Or use the CLI
+# 4. Or run from the terminal (command line, CLI)
 probedesign design input.fa --probes 48 --pseudogene-mask --genome-mask      # smFISH
 probedesign hcrdesign input.fa --pairs 30 -a B1 --pseudogene-mask --genome-mask  # HCR
 ```
@@ -93,9 +93,9 @@ You need **one** of `mamba` or `conda`. The setup script auto-detects whichever 
 ### Step 2 — Clone and Run Setup
 
 ```bash
-git clone https://github.com/JeffLeeLab/smFISHProbeDesign.git
+git clone https://github.com/JeffLeeLab/smFISHProbeDesign.git   # download ("clone") the tool
 cd smFISHProbeDesign
-chmod +x setup_all.sh
+chmod +x setup_all.sh    # allow the setup script to run
 ./setup_all.sh
 ```
 
@@ -142,7 +142,7 @@ pip install "git+https://github.com/JeffLeeLab/TransQuant-probe-weight.git@v0.2.
 python -m pytest tests/      # HCR unit, smFISH regression, run-header and IDT plate tests
 ```
 
-`tests/test_smfish_regression.py` reproduces the reference designs in `tests/regression/` (CDKN1A, KRT19, mouseMITF). The KRT19 and mouseMITF tests, the genome-mask-on CDKN1A test and the count-all tests need bowtie and the human/mouse indices, and are skipped without them. `setup_all.sh` also checks CDKN1A and KRT19 against the same references. `tests/test_provenance.py` covers the `#` run header in `_seq.txt` / `_HCR_seq.txt`, including that its command reproduces the design.
+`tests/test_smfish_regression.py` reproduces the reference designs in `tests/regression/` (CDKN1A, KRT19, mouseMITF). The KRT19 and mouseMITF tests, the genome-mask-on CDKN1A test and the count-all tests need bowtie and the human/mouse indices, and are skipped without them. `setup_all.sh` also checks CDKN1A (with the repeat-mask file, and again with the pseudogene and genome masks on) and KRT19 against the same references; the genome-mask checks need the human indices and are skipped with `--skip-genome`. `tests/test_provenance.py` covers the `#` run header in `_seq.txt` / `_HCR_seq.txt`, including that its command reproduces the design.
 
 ---
 
@@ -171,7 +171,7 @@ streamlit run streamlit_app/app.py
 1. Switch **Mode** to **Batch**
 2. Provide a folder of FASTA files (or upload multiple files)
 3. Click **Run Batch**, then download all results as a ZIP plus `batch_summary.tsv`. Its `Warnings` column lists any mask that failed for a gene.
-4. Optional: set an output directory under **Auto-save outputs** to also write results to disk on the server
+4. Optional: set an output directory under **Auto-save outputs** to also save results to a folder on the computer running the app (your own machine if you run it locally; the server for a shared app)
 
 ### smFISH Sidebar Parameters
 
@@ -187,8 +187,8 @@ streamlit run streamlit_app/app.py
 | Homopolymer / Dinucleotide repeats | 5 / 3 | Low-complexity (L-mask) thresholds, 3–10 |
 | Pseudogene mask | on | Filter probes matching pseudogenes |
 | Genome mask | on | Filter repetitive genome regions |
-| Advanced genome mask options | off | Collapsed. **Count hits on both strands** switches to count-all mode with editable 12/14/16-mer thresholds (see [Genome Masking](#genome-masking-b-mask--genome-mask)) |
-| Bowtie index directory | `<repo>/bowtie_indexes` | Shown when a bowtie mask is on |
+| Advanced genome mask options | off | Collapsed. **Count hits on both strands** switches to count-all mode with editable 12/14/16-mer thresholds (see [Genome Masking](#genome-masking-b-mask----genome-mask)) |
+| Bowtie index directory | `<repo>/bowtie_indexes` | Disabled when both bowtie masks are off |
 | Save raw bowtie output | off | Add raw alignment files to the downloads |
 | RepeatMasker | None | None, Auto (requires extra setup), or provide a masked FASTA |
 
@@ -211,7 +211,7 @@ The **HCR** tab designs HCR v3 split-initiator probe pairs. Each pair is two 25-
 | Homopolymer / Dinucleotide repeats | 5 / 3 | Low-complexity (L-mask) thresholds |
 | Pseudogene / Genome mask | on / on | Bowtie off-target filters |
 | Advanced genome mask options | off | Collapsed. **Count hits on both strands** switches to count-all mode with editable 12/14/16-mer thresholds |
-| Asymmetric bowtie | off | Only require one half to be free of off-target hits |
+| Asymmetric bowtie | off | Only require one half to be free of off-target hits. Disabled when both masks are off |
 | Resolve WW spacer | blank | Replace `WW` with explicit bases (e.g. `AA`) for B7+ |
 
 ### Isoform Explorer
@@ -233,7 +233,7 @@ The **TransQuant** tab (top navigation bar) embeds the [TransQuant probe-weight 
 
 A standalone, browser-only version (no install needed) is hosted at [jeffleelab.github.io/TransQuant-probe-weight](https://jeffleelab.github.io/TransQuant-probe-weight/).
 
-The embedded version is pinned to a release tag (currently `v0.2.0`). To update it, bump the `@<tag>` in all three places it appears — `environment.yml`, `setup_all.sh` and the install hint in `streamlit_app/pages/transquant.py` — then run `pip install --upgrade "git+https://github.com/JeffLeeLab/TransQuant-probe-weight.git@<new-tag>"` inside the `probedesign` environment (or re-run `./setup_all.sh`).
+*For maintainers:* the embedded version is fixed to a release tag (currently `v0.2.0`). To update it, change the `@<tag>` in all three places it appears — `environment.yml`, `setup_all.sh` and the install hint in `streamlit_app/pages/transquant.py` — then run `pip install --upgrade "git+https://github.com/JeffLeeLab/TransQuant-probe-weight.git@<new-tag>"` inside the `probedesign` environment (or re-run `./setup_all.sh`).
 
 ### IDT Plate Builder
 
@@ -274,7 +274,7 @@ Options:
   -g, --target-gibbs FLOAT        Target Gibbs free energy in kcal/mol  [default: -23]
   --allowable-gibbs TEXT          Allowable Gibbs FE range as min,max  [default: -26,-20]
   -o, --output TEXT               Output file prefix (default: derived from input filename)
-  -q, --quiet                     Suppress output to stdout
+  -q, --quiet                     Hide the run summary in the terminal
   --species [human|mouse|elegans|drosophila|rat]
                                   Species for masking databases  [default: human]
   --pseudogene-mask / --no-pseudogene-mask
@@ -335,7 +335,7 @@ Options:
   --resolve-spacer TEXT           Replace WW spacer with explicit bases (e.g. AA)
   -o, --output TEXT               Output file prefix
   --save-bowtie-raw               Save raw bowtie alignment output
-  -q, --quiet                     Suppress output to stdout
+  -q, --quiet                     Hide the run summary in the terminal
 ```
 
 Note that `-s` means `--species` here but `--spacer-length` in `design`.
@@ -427,7 +427,7 @@ Three bowtie searches (12/14/16-mers) against the whole genome with tiered hit-c
 
 | Mode | Flag | Bowtie `-k` | Counts | Thresholds (12 / 14 / 16-mer) |
 |------|------|-------------|--------|-------------------------------|
-| Legacy (default) | *(none)* | 1 | Copies on the genome assembly's `+` strand (or `-` when there is no `+` hit); matches the MATLAB references | 4000 / 500 / 20, fixed |
+| Legacy (default; the original MATLAB behaviour) | *(none)* | 1 | Copies on the genome assembly's `+` strand (or `-` when there is no `+` hit); matches the MATLAB references | 4000 / 500 / 20, fixed |
 | Count-all | `--genome-count-all` | threshold + 1 | Hits (alignments) on both strands | 8000 / 1000 / 40, or `--genome-thresholds t12,t14,t16` (0–100,000 each) |
 
 Legacy is the default so designs reproduce the MATLAB references. Count-all is strand-independent but slower, especially for 12-mers, and its designs can differ from the references. A self-reverse-complementary n-mer aligns on both strands at the same locus, so it counts twice per locus. `--genome-count-all` needs `--genome-mask`, and `--genome-thresholds` needs `--genome-count-all`; bad combinations are rejected immediately.
@@ -525,7 +525,7 @@ Excel workbook for IDT's 96-well plate upload. One worksheet per plate, named af
 |---------|----------|
 | `mamba / conda: command not found` | Restart terminal after installing; re-run installer if needed |
 | `bowtie: command not found` | Activate environment: `mamba activate probedesign` |
-| `Warning: Pseudogene/Genome masking failed: Could not find bowtie executable` | Bowtie isn't on `PATH`, so the design ran **without** that mask. Activate the environment and re-run |
+| `Warning: Pseudogene/Genome masking failed: Could not find bowtie executable` | Your terminal couldn't find Bowtie (usually because the `probedesign` environment isn't active), so the design ran **without** that mask. Activate the environment and re-run |
 | Wrong bowtie (file manager, not aligner) | Only install via bioconda, not homebrew |
 | Setup fails at pseudogene indices | Check `data/pseudogeneDBs/*.fasta` exist |
 | Genome download interrupted | Re-run `./setup_all.sh`. Species already downloaded are skipped; the interrupted one restarts |
@@ -569,7 +569,8 @@ smFISHProbeDesign/
 ├── setup_all.sh              # Automated setup script
 ├── environment.yml           # Conda environment specification
 ├── pyproject.toml            # Python package config
-├── CLAUDE.md                 # AI coding context
+├── AGENTS.md                 # AI coding context (edit this one)
+├── CLAUDE.md                 # Symlink to AGENTS.md
 └── README.md                 # This file
 ```
 

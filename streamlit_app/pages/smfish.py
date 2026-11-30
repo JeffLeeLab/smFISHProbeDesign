@@ -95,30 +95,33 @@ with st.sidebar:
     )
 
     mixed_lengths = None
-    if oligo_mode == "Fixed":
-        oligo_length = st.number_input(
-            "Oligo length (bp)",
-            min_value=10, max_value=60, value=20, step=1,
-            key="smfish_oligo_length",
-        )
-    else:
-        ocol1, ocol2 = st.columns(2)
-        with ocol1:
-            mixed_min = st.number_input(
-                "Min length (bp)",
-                min_value=10, max_value=60, value=18, step=1,
-                key="smfish_mixed_min",
+    # One container for either mode (and the optional warning), so the number of
+    # top-level sidebar elements never changes and the expanders below keep state
+    with st.container():
+        if oligo_mode == "Fixed":
+            oligo_length = st.number_input(
+                "Oligo length (bp)",
+                min_value=10, max_value=60, value=20, step=1,
+                key="smfish_oligo_length",
             )
-        with ocol2:
-            mixed_max = st.number_input(
-                "Max length (bp)",
-                min_value=10, max_value=60, value=22, step=1,
-                key="smfish_mixed_max",
-            )
-        if mixed_min > mixed_max:
-            st.warning("Min length must not be greater than max length.")
-        oligo_length = mixed_min
-        mixed_lengths = (mixed_min, mixed_max)
+        else:
+            ocol1, ocol2 = st.columns(2)
+            with ocol1:
+                mixed_min = st.number_input(
+                    "Min length (bp)",
+                    min_value=10, max_value=60, value=18, step=1,
+                    key="smfish_mixed_min",
+                )
+            with ocol2:
+                mixed_max = st.number_input(
+                    "Max length (bp)",
+                    min_value=10, max_value=60, value=22, step=1,
+                    key="smfish_mixed_max",
+                )
+            if mixed_min > mixed_max:
+                st.warning("Min length must not be greater than max length.")
+            oligo_length = mixed_min
+            mixed_lengths = (mixed_min, mixed_max)
     spacer_length = st.number_input(
         "Spacer length (bp)",
         min_value=0, value=3, step=1,
@@ -177,18 +180,22 @@ with st.sidebar:
     )
     genome_mask_on = st.checkbox(
         "Genome mask", value=True, key="smfish_genome_mask",
-        help="Masking against the whole genome (more comprehensive but slower than pseudogene masking"
+        help="Masking against the whole genome (more comprehensive but slower than pseudogene masking)"
     )
     genome_status_slot = st.empty()  # always present, so widgets below never shift
+    bowtie_on = pseudogene_mask_on or genome_mask_on
 
-    index_dir = None
-    if pseudogene_mask_on or genome_mask_on:
-        index_dir = st.text_input(
-            "Bowtie index directory",
-            value=str(_repo_root / "bowtie_indexes"),
-            key="smfish_index_dir",
-            help="Directory containing bowtie indexes for the selected species",
-        )
+    # Always rendered (disabled with both masks off) so a custom directory survives
+    # unticking the masks and the expanders below never shift
+    index_dir_input = st.text_input(
+        "Bowtie index directory",
+        value=str(_repo_root / "bowtie_indexes"),
+        key="smfish_index_dir",
+        disabled=not bowtie_on,
+        help="Directory containing bowtie indexes for the selected species",
+    )
+    # Effective value passed to the backend: None whenever both masks are off
+    index_dir = index_dir_input if bowtie_on else None
 
     save_bowtie_raw = st.checkbox(
         "Save raw bowtie output",

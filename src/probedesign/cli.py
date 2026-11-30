@@ -106,7 +106,7 @@ def main():
 @click.option(
     '--quiet', '-q',
     is_flag=True,
-    help='Suppress output to stdout'
+    help='Hide the run summary in the terminal'
 )
 @click.option(
     '--species',
@@ -476,7 +476,7 @@ def design(
 @click.option(
     '--quiet', '-q',
     is_flag=True,
-    help='Suppress output to stdout'
+    help='Hide the run summary in the terminal'
 )
 def hcrdesign(
     input_file: str,
@@ -586,6 +586,11 @@ def hcrdesign(
         click.echo(f"  {output}_HCR_oligos.txt")
         click.echo(f"  {output}_HCR_seq.txt")
         click.echo(f"  {output}_HCR_hits.txt")
+        # Same conditions as write_hcr_output_files()
+        if result.bowtie_pseudogene_raw is not None:
+            click.echo(f"  {output}_HCR_bowtie_pseudogene_raw.txt")
+        if result.bowtie_genome_raw is not None:
+            click.echo(f"  {output}_HCR_bowtie_genome_raw.txt")
         click.echo(f"\nProbe pairs:")
         click.echo(format_hcr_oligos(result))
 

@@ -136,13 +136,16 @@ with st.sidebar:
     )
 
     lenient_gibbs_min = -42.0
-    if asymmetric_gibbs:
-        lenient_gibbs_min = st.number_input(
-            "Lenient ΔG floor",
-            min_value=-200.0, max_value=0.0, value=-42.0, step=0.5,
-            format="%.1f",
-            key="hcr_lenient_gibbs_min",
-        )
+    # Container keeps the top-level sidebar element count fixed whether or not
+    # the floor input is shown, so the expanders below keep their state
+    with st.container():
+        if asymmetric_gibbs:
+            lenient_gibbs_min = st.number_input(
+                "Lenient ΔG floor",
+                min_value=-200.0, max_value=0.0, value=-42.0, step=0.5,
+                format="%.1f",
+                key="hcr_lenient_gibbs_min",
+            )
 
     st.divider()
 
@@ -174,26 +177,29 @@ with st.sidebar:
     )
     genome_mask_on = st.checkbox(
         "Genome mask", value=True, key="hcr_genome_mask",
-        help="Masking against the whole genome"
+        help="Masking against the whole genome (more comprehensive but slower than pseudogene masking)"
     )
     genome_status_slot = st.empty()  # always present, so widgets below never shift
+    bowtie_on = pseudogene_mask_on or genome_mask_on
 
-    asymmetric_bowtie = False
-    if pseudogene_mask_on or genome_mask_on:
-        asymmetric_bowtie = st.checkbox(
-            "Asymmetric bowtie",
-            value=False,
-            key="hcr_asymmetric_bowtie",
-            help="Only require one half to be clean of off-target hits",
-        )
-
-    index_dir = None
-    if pseudogene_mask_on or genome_mask_on:
-        index_dir = st.text_input(
-            "Bowtie index directory",
-            value=str(_repo_root / "bowtie_indexes"),
-            key="hcr_index_dir",
-        )
+    # Always rendered (disabled with both masks off) so their values survive
+    # unticking the masks and the expanders below never shift
+    asymmetric_bowtie_checked = st.checkbox(
+        "Asymmetric bowtie",
+        value=False,
+        key="hcr_asymmetric_bowtie",
+        disabled=not bowtie_on,
+        help="Only require one half to be clean of off-target hits",
+    )
+    index_dir_input = st.text_input(
+        "Bowtie index directory",
+        value=str(_repo_root / "bowtie_indexes"),
+        key="hcr_index_dir",
+        disabled=not bowtie_on,
+    )
+    # Effective values passed to the backend: (False, None) whenever both masks are off
+    asymmetric_bowtie = bool(bowtie_on and asymmetric_bowtie_checked)
+    index_dir = index_dir_input if bowtie_on else None
 
     save_bowtie_raw = st.checkbox(
         "Save raw bowtie output",

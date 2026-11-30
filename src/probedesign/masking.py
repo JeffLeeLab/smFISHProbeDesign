@@ -376,7 +376,7 @@ def run_bowtie(
                         hits[position] += 1  # one per alignment line, both strands
                     else:
                         num_other = int(cols[6])  # Number of other alignments
-                        hits[position] = num_other + 1  # Total hits = other + 1
+                        hits[position] = num_other + 1  # Copies on this line's strand (col 7 + 1), not the total over both strands
                 except (ValueError, IndexError):
                     continue
 
