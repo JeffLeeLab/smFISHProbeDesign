@@ -33,7 +33,8 @@
 
 | File | Contents |
 |-|-|
-| [backlog.md](plans/backlog.md) | Future feature ideas (not yet added): probe hairpins and dimers, length-specific ΔG, HCR extensions, web app improvements |
+| [backlog.md](plans/backlog.md) | Short checklist of unbuilt items carried over from shipped plans, README, and `algorithm.md` |
+| [feature_ideas.md](plans/feature_ideas.md) | Detailed feature proposals and roadmap (ordering/oPools, smiFISH, UX & visualizations, biophysical QC, CLI automation) |
 
 ## history/
 
