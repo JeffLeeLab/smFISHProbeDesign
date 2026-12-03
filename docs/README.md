@@ -34,6 +34,7 @@
 | File | Contents |
 |-|-|
 | [backlog.md](plans/backlog.md) | Short checklist of unbuilt items carried over from shipped plans, README, and `algorithm.md` |
+| [full_genome_test/](plans/full_genome_test/README.md) | Genome-wide smFISH sweep across sliding Gibbs windows (scripts, full Dmel results and plots), for choosing a shared multi-channel ΔG range |
 | [feature_ideas.md](plans/feature_ideas.md) | Detailed feature proposals and roadmap (ordering/oPools, smiFISH, UX & visualizations, biophysical QC, CLI automation) |
 
 ## history/
